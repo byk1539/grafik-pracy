@@ -16,9 +16,9 @@ Role są wybierane przez parametr w linku:
 ## Co już działa
 
 - uproszczone wpisywanie zmian: pracownik, data, start, koniec i notatka
-- tworzenie planowanego grafiku pracy dla managera
+- tworzenie planowanego grafiku pracy dla managera na podstawie godziny przyjscia
 - podglad grafiku dla wlasciciela i pracownikow
-- druk grafiku do PDF przez przycisk `PDF`
+- druk grafiku do PDF w formie tabeli: pracownicy w wierszach, dni miesiaca w kolumnach
 - liczenie zmian przechodzących przez północ
 - miesięczne podsumowanie dni pracy z możliwością rozwinięcia szczegółów pracowników
 - dashboard z zakresem dat: dzien, tydzien, miesiac albo 3 miesiace
@@ -28,7 +28,12 @@ Role są wybierane przez parametr w linku:
 - mini wykres godzin i kosztow dzien po dniu
 - raport CSV do Excela dla dnia, tygodnia albo miesiąca
 - eksport JSON, import JSON i eksport CSV
+- import godzin bezposrednio z plikow `.xlsx`, `.xls` albo `.csv`; aplikacja sama szuka arkusza z kolumnami `Pracownik`, `Data`, `Start`, `Koniec`, opcjonalnie `Stawka` i `Notatka`
 - dane zapisywane lokalnie w przeglądarce
+
+## Gdzie zapisują się dane
+
+Bez konfiguracji Google Sheets dane zapisują się lokalnie w przeglądarce (`localStorage`). Po wklejeniu linku API w zakładce `Ustawienia` aplikacja zapisuje dane również do Google Sheets. Excel nie jest bazą danych tej aplikacji - służy tylko jako plik importu/eksportu.
 
 ## Udostępnienie linkiem bez własnego serwera
 

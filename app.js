@@ -1,4 +1,4 @@
-const STORAGE_KEY = "grafik-prosty-data-v1";
+﻿const STORAGE_KEY = "grafik-prosty-data-v1";
 const API_URL_KEY = "grafik-prosty-api-url";
 
 const initialState = {
@@ -27,12 +27,16 @@ const roleNames = {
 const viewTitles = {
   entry: "Wpisy godzin",
   schedule: "Grafik",
-  dashboard: "Kalendarz",
+  dashboard: "Dashboard",
   rates: "Stawki",
   analysis: "Analiza",
   sharing: "Linki dostepu",
   settings: "Ustawienia"
 };
+
+const DAY_NAMES_SHORT = ["Pon", "Wt", "Ĺšr", "Czw", "Pt", "Sob", "Nd"];
+const DAY_NAMES_FULL = ["PoniedziaĹ‚ek", "Wtorek", "Ĺšroda", "Czwartek", "PiÄ…tek", "Sobota", "Niedziela"];
+const MONTH_NAMES = ["StyczeĹ„","Luty","Marzec","KwiecieĹ„","Maj","Czerwiec","Lipiec","SierpieĹ„","WrzesieĹ„","PaĹşdziernik","Listopad","GrudzieĹ„"];
 
 const els = {
   roleLabel: document.querySelector("#roleLabel"),
@@ -51,11 +55,11 @@ const els = {
   scheduleEmployee: document.querySelector("#scheduleEmployee"),
   scheduleDate: document.querySelector("#scheduleDate"),
   scheduleStart: document.querySelector("#scheduleStart"),
-  scheduleEnd: document.querySelector("#scheduleEnd"),
   scheduleNote: document.querySelector("#scheduleNote"),
   scheduleFrom: document.querySelector("#scheduleFrom"),
   scheduleTo: document.querySelector("#scheduleTo"),
   scheduleCalendar: document.querySelector("#scheduleCalendar"),
+  scheduleMatrix: document.querySelector("#scheduleMatrix"),
   printScheduleBtn: document.querySelector("#printScheduleBtn"),
   dashboardFrom: document.querySelector("#dashboardFrom"),
   dashboardTo: document.querySelector("#dashboardTo"),
@@ -63,10 +67,12 @@ const els = {
   dashboardSearch: document.querySelector("#dashboardSearch"),
   dailySummary: document.querySelector("#dailySummary"),
   totalHours: document.querySelector("#totalHours"),
-  activeEmployees: document.querySelector("#activeEmployees"),
   totalPayroll: document.querySelector("#totalPayroll"),
-  peakDayCost: document.querySelector("#peakDayCost"),
-  avgHours: document.querySelector("#avgHours"),
+  totalOvertime: document.querySelector("#totalOvertime"),
+  daysWithStaff: document.querySelector("#daysWithStaff"),
+  costPerDay: document.querySelector("#costPerDay"),
+  avgHoursPerDay: document.querySelector("#avgHoursPerDay"),
+  activeEmployees: document.querySelector("#activeEmployees"),
   financeChart: document.querySelector("#financeChart"),
   employeeForm: document.querySelector("#employeeForm"),
   employeeId: document.querySelector("#employeeId"),
@@ -85,6 +91,7 @@ const els = {
   reportDate: document.querySelector("#reportDate"),
   syncBtn: document.querySelector("#syncBtn"),
   importJsonInput: document.querySelector("#importJsonInput"),
+  importCsvInput: document.querySelector("#importCsvInput"),
   settingsForm: document.querySelector("#settingsForm"),
   apiUrl: document.querySelector("#apiUrl"),
   loadRemoteBtn: document.querySelector("#loadRemoteBtn"),
@@ -154,7 +161,7 @@ function bindEvents() {
       employeeId: els.scheduleEmployee.value,
       date: els.scheduleDate.value,
       start: els.scheduleStart.value,
-      end: els.scheduleEnd.value,
+      end: "",
       note: els.scheduleNote.value.trim()
     };
     state.schedules.push(plannedShift);
@@ -191,6 +198,7 @@ function bindEvents() {
   els.printScheduleBtn.addEventListener("click", printSchedule);
   els.syncBtn.addEventListener("click", syncRemote);
   els.importJsonInput.addEventListener("change", importJson);
+  els.importCsvInput.addEventListener("change", importCsv);
   els.settingsForm.addEventListener("submit", saveSettings);
   els.loadRemoteBtn.addEventListener("click", loadRemote);
   els.saveRemoteBtn.addEventListener("click", saveRemote);
@@ -277,10 +285,10 @@ function renderShiftList() {
           <div class="row-card-head">
             <div>
               <strong>${escapeHtml(employee?.name || "Usuniety pracownik")}</strong>
-              <div class="meta">${formatDate(shift.date)} · ${shift.start}-${shift.end} · ${hours.toFixed(2)} h</div>
+              <div class="meta">${formatDate(shift.date)} Â· ${shift.start}â€“${shift.end} Â· ${hours.toFixed(1)} h</div>
             </div>
             <div class="row-actions">
-              <button class="small-button danger" type="button" title="Usun" onclick="deleteShift('${shift.id}')">x</button>
+              <button class="small-button danger" type="button" title="Usun" onclick="deleteShift('${shift.id}')">âś•</button>
             </div>
           </div>
           ${shift.note ? `<div class="meta">${escapeHtml(shift.note)}</div>` : ""}
@@ -304,11 +312,11 @@ function renderEmployees() {
         <div class="row-card-head">
           <div>
             <strong>${escapeHtml(employee.name)}</strong>
-            <div class="meta">${escapeHtml(employee.position || "Bez dzialu")} · ${money(employee.rate)}/h · norma ${employee.norm || 0} h</div>
+            <div class="meta">${escapeHtml(employee.position || "Bez dzialu")} Â· ${money(employee.rate)}/h Â· norma ${employee.norm || 0} h</div>
           </div>
           <div class="row-actions">
-            <button class="small-button" type="button" title="Edytuj" onclick="editEmployee('${employee.id}')">e</button>
-            <button class="small-button danger" type="button" title="Usun" onclick="deleteEmployee('${employee.id}')">x</button>
+            <button class="small-button" type="button" title="Edytuj" onclick="editEmployee('${employee.id}')">âśŽ</button>
+            <button class="small-button danger" type="button" title="Usun" onclick="deleteEmployee('${employee.id}')">âś•</button>
           </div>
         </div>
       </article>
@@ -316,43 +324,186 @@ function renderEmployees() {
     .join("");
 }
 
+// â”€â”€ SCHEDULE: full calendar grid â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+
 function renderSchedule() {
-  const planned = getScheduleRangeItems();
-  const days = groupScheduleByDay(planned);
-  els.scheduleCalendar.innerHTML = days.length
-    ? days.map(renderScheduleDay).join("")
-    : `<p class="meta">Brak zaplanowanych zmian w tym zakresie.</p>`;
+  const from = els.scheduleFrom.value;
+  const to = els.scheduleTo.value;
+  if (!from || !to) {
+    els.scheduleCalendar.innerHTML = `<p class="meta">Ustaw zakres dat.</p>`;
+    els.scheduleMatrix.innerHTML = "";
+    return;
+  }
+
+  const fromDate = new Date(`${from}T00:00:00`);
+  const toDate = new Date(`${to}T00:00:00`);
+  renderScheduleCalendar(fromDate, toDate);
+  renderScheduleMatrix(fromDate, toDate);
 }
 
-function renderScheduleDay(day) {
-  const totalHours = day.items.reduce((sum, item) => sum + item.hours, 0);
-  return `
-    <article class="schedule-day">
-      <div class="row-card-head">
-        <div>
-          <strong>${formatDate(day.date)}</strong>
-          <div class="meta">${day.items.length} osob · ${totalHours.toFixed(2)} h planu</div>
-        </div>
+function renderScheduleCalendar(fromDate, toDate) {
+  const start = toDateInputValue(fromDate);
+  const end = toDateInputValue(toDate);
+  const days = getDatesBetween(start, end);
+  const grouped = groupScheduleByDate(state.schedules.filter((shift) => shift.date >= start && shift.date <= end));
+  const todayStr = today();
+
+  let html = `<div class="cal-grid">`;
+  DAY_NAMES_SHORT.forEach((dayName) => {
+    html += `<div class="cal-header-cell">${dayName}</div>`;
+  });
+  html += `</div>`;
+
+  let weekOpen = false;
+  const firstDay = new Date(`${start}T00:00:00`).getDay();
+  const leadingEmpty = firstDay === 0 ? 6 : firstDay - 1;
+
+  html += `<div class="cal-week-row">`;
+  weekOpen = true;
+  for (let i = 0; i < leadingEmpty; i++) html += `<div class="cal-cell cal-empty"></div>`;
+
+  days.forEach((dateStr, index) => {
+    const date = new Date(`${dateStr}T00:00:00`);
+    const dayOfWeek = date.getDay();
+    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
+    const isToday = dateStr === todayStr;
+    const shifts = grouped.get(dateStr) || [];
+    let cls = "cal-cell";
+    if (isWeekend) cls += " cal-weekend";
+    if (isToday) cls += " cal-today";
+    if (shifts.length) cls += " cal-has-shifts";
+
+    html += `<div class="${cls}" onclick="toggleCalDay('${dateStr}')" data-date="${dateStr}">`;
+    html += `<span class="cal-day-num">${date.getDate()}</span>`;
+    if (shifts.length) {
+      html += `<span class="cal-summary-pill">${shifts.length} os.</span>`;
+      shifts.slice(0, 3).forEach((shift) => {
+        const employee = findEmployee(shift.employeeId);
+        const name = employee ? employee.name.split(" ")[0] : "?";
+        html += `<span class="cal-shift-pill">${escapeHtml(name)} <span class="pill-time">${shift.start}</span></span>`;
+      });
+      if (shifts.length > 3) html += `<span class="cal-more">+${shifts.length - 3} wiecej</span>`;
+    }
+    html += `</div>`;
+
+    const visualIndex = leadingEmpty + index + 1;
+    if (visualIndex % 7 === 0 && index < days.length - 1) {
+      html += `</div><div class="cal-week-row">`;
+    }
+  });
+
+  const trailing = (7 - ((leadingEmpty + days.length) % 7)) % 7;
+  for (let i = 0; i < trailing; i++) html += `<div class="cal-cell cal-empty"></div>`;
+  if (weekOpen) html += `</div>`;
+
+  days.forEach((dateStr) => {
+    html += `<div id="calday-${dateStr}" class="cal-day-detail is-hidden">${renderCalDayDetail(dateStr, grouped.get(dateStr) || [])}</div>`;
+  });
+
+  els.scheduleCalendar.innerHTML = `<p class="eyebrow" style="margin-bottom:10px">Kalendarz przyjsc</p>` + html;
+}
+
+function renderCalDayDetail(dateStr, shifts) {
+  if (!shifts.length) return `<p class="meta">Brak zaplanowanych przyjsc na ten dzien.</p>`;
+  const rows = shifts
+    .slice()
+    .sort((a, b) => `${a.start}${employeeName(a.employeeId)}`.localeCompare(`${b.start}${employeeName(b.employeeId)}`, "pl"))
+    .map((shift) => {
+      const employee = findEmployee(shift.employeeId);
+      const deleteBtn = role === "manager"
+        ? `<button class="small-button danger" onclick="event.stopPropagation();deleteSchedule('${shift.id}')">x</button>`
+        : "";
+      return `<div class="cal-detail-row">
+        <strong>${escapeHtml(employee?.name || "?")}</strong>
+        <span class="meta">${escapeHtml(employee?.position || "")}</span>
+        <span class="schedule-time">${shift.start}</span>
+        ${deleteBtn}
+        ${shift.note ? `<span class="meta" style="grid-column:1/-1">${escapeHtml(shift.note)}</span>` : ""}
+      </div>`;
+    })
+    .join("");
+  return `<div class="cal-detail-section"><p class="eyebrow" style="margin:0 0 6px">${formatDate(dateStr)}</p>${rows}</div>`;
+}
+
+function renderScheduleMatrix(fromDate, toDate) {
+  const [start, end] = getMonthBounds(toDateInputValue(fromDate));
+  const days = getDatesBetween(start, end);
+  const groupedByEmployee = groupScheduleByEmployee(state.schedules.filter((shift) => shift.date >= start && shift.date <= end));
+  const employees = state.employees.slice().sort((a, b) => a.name.localeCompare(b.name, "pl"));
+
+  if (!days.length || !employees.length) {
+    els.scheduleMatrix.innerHTML = "";
+    return;
+  }
+
+  const headerCells = days.map((dateStr) => {
+    const date = new Date(`${dateStr}T00:00:00`);
+    const shortDay = DAY_NAMES_SHORT[(date.getDay() + 6) % 7];
+    return `<th><span>${date.getDate()}</span><small>${shortDay}</small></th>`;
+  }).join("");
+
+  const rows = employees.map((employee) => {
+    const employeeShifts = groupedByEmployee.get(employee.id) || new Map();
+    const cells = days.map((dateStr) => {
+      const times = employeeShifts.get(dateStr) || [];
+      return `<td>${times.map((shift) => `<span class="matrix-time">${shift.start}</span>`).join("")}</td>`;
+    }).join("");
+    return `<tr><th class="matrix-employee">${escapeHtml(employee.name)}<small>${escapeHtml(employee.position || "")}</small></th>${cells}</tr>`;
+  }).join("");
+
+  els.scheduleMatrix.innerHTML = `
+    <div class="matrix-header">
+      <div>
+        <p class="eyebrow">Wydruk dla pracownikow</p>
+        <h2>Grafik miesieczny</h2>
       </div>
-      <div class="schedule-workers">
-        ${day.items
-          .map((item) => `
-            <div class="schedule-worker">
-              <div>
-                <strong>${escapeHtml(item.employee.name)}</strong>
-                <span>${escapeHtml(item.employee.position || "-")}</span>
-              </div>
-              <div class="schedule-time">${item.shift.start}-${item.shift.end}</div>
-              ${role === "manager" ? `<button class="small-button danger" type="button" title="Usun" onclick="deleteSchedule('${item.shift.id}')">x</button>` : ""}
-              ${item.shift.note ? `<div class="meta schedule-note">${escapeHtml(item.shift.note)}</div>` : ""}
-            </div>
-          `)
-          .join("")}
-      </div>
-    </article>
+      <span>${formatDate(start)} - ${formatDate(end)}</span>
+    </div>
+    <div class="schedule-matrix-wrap">
+      <table class="schedule-matrix-table">
+        <thead><tr><th class="matrix-employee">Pracownik</th>${headerCells}</tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
   `;
 }
 
+function groupScheduleByDate(shifts) {
+  const grouped = new Map();
+  shifts.forEach((shift) => {
+    if (!grouped.has(shift.date)) grouped.set(shift.date, []);
+    grouped.get(shift.date).push(shift);
+  });
+  grouped.forEach((items) => items.sort((a, b) => `${a.start}${employeeName(a.employeeId)}`.localeCompare(`${b.start}${employeeName(b.employeeId)}`, "pl")));
+  return grouped;
+}
+
+function groupScheduleByEmployee(shifts) {
+  const grouped = new Map();
+  shifts.forEach((shift) => {
+    if (!grouped.has(shift.employeeId)) grouped.set(shift.employeeId, new Map());
+    const employeeMap = grouped.get(shift.employeeId);
+    if (!employeeMap.has(shift.date)) employeeMap.set(shift.date, []);
+    employeeMap.get(shift.date).push(shift);
+  });
+  grouped.forEach((employeeMap) => employeeMap.forEach((items) => items.sort((a, b) => a.start.localeCompare(b.start))));
+  return grouped;
+}
+
+function employeeName(employeeId) {
+  return findEmployee(employeeId)?.name || "";
+}
+
+function getDatesBetween(start, end) {
+  const days = [];
+  const cursor = new Date(`${start}T00:00:00`);
+  const last = new Date(`${end}T00:00:00`);
+  while (cursor <= last) {
+    days.push(toDateInputValue(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
+}
 function renderDashboard() {
   const search = els.dashboardSearch.value.toLowerCase().trim();
   const rangeShifts = getDashboardShifts();
@@ -361,102 +512,150 @@ function renderDashboard() {
     if (!search) return true;
     return day.date.includes(search) || day.items.some((item) => item.employee.name.toLowerCase().includes(search));
   });
-  const totalHours = summaries.reduce((sum, item) => sum + item.hours, 0);
-  const activeCount = summaries.filter((item) => item.hours > 0).length;
-  const totalPayroll = summaries.reduce((sum, item) => sum + item.cost, 0);
-  const peakDay = days.reduce((max, day) => (day.cost > (max?.cost || 0) ? day : max), null);
 
-  els.totalHours.textContent = totalHours.toFixed(2);
-  els.activeEmployees.textContent = String(activeCount);
-  els.totalPayroll.textContent = money(totalPayroll);
-  els.avgHours.textContent = activeCount ? (totalHours / activeCount).toFixed(2) : "0";
-  els.peakDayCost.textContent = peakDay ? `${money(peakDay.cost)} / ${formatDate(peakDay.date)}` : "0 zl";
+  const totalHours = summaries.reduce((sum, item) => sum + item.hours, 0);
+  const totalPayroll = summaries.reduce((sum, item) => sum + item.cost, 0);
+  const totalOvertime = summaries.reduce((sum, item) => sum + item.overtime, 0);
+  const daysWithStaff = days.filter(d => d.employeesCount > 0).length;
+  const costPerDay = daysWithStaff > 0 ? totalPayroll / daysWithStaff : 0;
+  const avgHoursPerDay = daysWithStaff > 0 ? totalHours / daysWithStaff : 0;
+  const activeEmpCount = summaries.filter(s => s.hours > 0).length;
+
+  if (els.totalHours) els.totalHours.textContent = totalHours.toFixed(1);
+  if (els.totalPayroll) els.totalPayroll.textContent = money(totalPayroll);
+  if (els.totalOvertime) els.totalOvertime.textContent = totalOvertime.toFixed(1) + " h";
+  if (els.daysWithStaff) els.daysWithStaff.textContent = String(daysWithStaff);
+  if (els.costPerDay) els.costPerDay.textContent = money(costPerDay);
+  if (els.avgHoursPerDay) els.avgHoursPerDay.textContent = avgHoursPerDay.toFixed(1) + " h";
+  if (els.activeEmployees) els.activeEmployees.textContent = String(activeEmpCount);
 
   els.dailySummary.innerHTML = days.length
-    ? days.map(renderDayCard).join("")
-    : `<p class="meta">Brak wpisow dla wybranego zakresu.</p>`;
+    ? days.sort((a,b) => a.date.localeCompare(b.date)).map(renderDayCard).join("")
+    : `<p class="meta">Brak wpisĂłw dla wybranego zakresu.</p>`;
+
   renderFinanceChart(days);
 }
 
 function renderDayCard(day) {
+  const dateObj = new Date(`${day.date}T00:00:00`);
+  const dayNum = dateObj.getDate();
+  const dayName = DAY_NAMES_SHORT[(dateObj.getDay() + 6) % 7];
+  const isWeekend = dateObj.getDay() === 0 || dateObj.getDay() === 6;
+
+  const employeeRows = day.items.map(item => `
+    <div class="dash-emp-row">
+      <span class="dash-emp-name">${escapeHtml(item.employee.name)}</span>
+      <span class="dash-emp-pos">${escapeHtml(item.employee.position || "")}</span>
+      <span class="dash-emp-time">${item.shift.start}â€“${item.shift.end}</span>
+      <span class="dash-emp-hours">${item.hours.toFixed(1)} h</span>
+      ${canViewFinancials() ? `<span class="dash-emp-cost">${money(item.cost)}</span>` : ""}
+    </div>
+  `).join("");
+
   return `
-    <article class="row-card">
-      <div class="row-card-head">
-        <div>
-          <strong>${formatDate(day.date)}</strong>
-          <div class="meta">
-            ${day.hours.toFixed(2)} h · ${day.employeesCount} prac. ${canViewFinancials() ? `· ${money(day.cost)}` : ""}
-          </div>
+    <article class="dash-day-card${isWeekend ? " dash-day-weekend" : ""}" onclick="toggleDayDetails('${day.date}')" style="cursor:pointer">
+      <div class="dash-day-header">
+        <div class="dash-day-date">
+          <span class="dash-day-num">${dayNum}</span>
+          <span class="dash-day-name">${dayName}</span>
         </div>
-        <button class="small-button" type="button" title="Pokaz szczegoly" onclick="toggleDayDetails('${day.date}')">+</button>
+        <div class="dash-day-meta">
+          <span class="dash-badge">${day.hours.toFixed(1)} h</span>
+          ${canViewFinancials() ? `<span class="dash-badge dash-badge-green">${money(day.cost)}</span>` : ""}
+          <span class="dash-badge dash-badge-gray">${day.employeesCount} os.</span>
+        </div>
+        <span class="dash-day-arrow" id="arrow-${day.date}">â–¸</span>
       </div>
-      <div id="day-${day.date}" class="detail-table is-hidden">
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Pracownik</th>
-                <th>Stanowisko</th>
-                <th>Start</th>
-                <th>Koniec</th>
-                <th>Godziny</th>
-                <th class="finance-visible ${!canViewFinancials() ? "is-hidden" : ""}">Stawka</th>
-                <th class="finance-visible ${!canViewFinancials() ? "is-hidden" : ""}">Koszt</th>
-                <th>Notatka</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${day.items
-                .map((item) => `
-                  <tr>
-                    <td>${escapeHtml(item.employee.name)}</td>
-                    <td>${escapeHtml(item.employee.position || "-")}</td>
-                    <td>${item.shift.start}</td>
-                    <td>${item.shift.end}</td>
-                    <td>${item.hours.toFixed(2)}</td>
-                    <td class="finance-visible ${!canViewFinancials() ? "is-hidden" : ""}">${money(item.employee.rate)}/h</td>
-                    <td class="finance-visible ${!canViewFinancials() ? "is-hidden" : ""}">${money(item.cost)}</td>
-                    <td>${escapeHtml(item.shift.note || "")}</td>
-                  </tr>
-                `)
-                .join("")}
-            </tbody>
-          </table>
+      <div id="day-${day.date}" class="dash-emp-list is-hidden">
+        <div class="dash-emp-list-header">
+          <span>Pracownik</span>
+          <span>DziaĹ‚</span>
+          <span>Godziny</span>
+          <span>Przepracowane</span>
+          ${canViewFinancials() ? `<span>Koszt</span>` : ""}
         </div>
+        ${employeeRows}
       </div>
     </article>
   `;
 }
 
 function toggleDayDetails(date) {
-  document.querySelector(`#day-${date}`)?.classList.toggle("is-hidden");
+  const list = document.querySelector(`#day-${date}`);
+  const arrow = document.querySelector(`#arrow-${date}`);
+  if (!list) return;
+  const wasHidden = list.classList.contains("is-hidden");
+  list.classList.toggle("is-hidden");
+  if (arrow) arrow.textContent = wasHidden ? "â–ľ" : "â–¸";
 }
 
 function renderFinanceChart(days) {
   if (!els.financeChart) return;
-  if (!days.length) {
-    els.financeChart.innerHTML = `<p class="meta">Brak danych do wykresu.</p>`;
+  const ascendingDays = days.slice().sort((a, b) => a.date.localeCompare(b.date));
+  if (!ascendingDays.length) {
+    els.financeChart.innerHTML = `<p class="meta" style="padding:16px 0">Brak danych do wykresu.</p>`;
     return;
   }
-  const ascendingDays = days.slice().sort((a, b) => a.date.localeCompare(b.date));
-  const maxHours = Math.max(...ascendingDays.map((day) => day.hours), 1);
-  const maxCost = Math.max(...ascendingDays.map((day) => day.cost), 1);
-  els.financeChart.innerHTML = ascendingDays
-    .map((day) => {
-      const hoursHeight = Math.max(8, (day.hours / maxHours) * 100);
-      const costHeight = Math.max(8, (day.cost / maxCost) * 100);
-      return `
-        <div class="chart-day" title="${formatDate(day.date)} · ${day.hours.toFixed(2)} h · ${money(day.cost)}">
-          <div class="chart-bars">
-            <span class="chart-bar hours" style="height:${hoursHeight}%"></span>
-            <span class="chart-bar cost" style="height:${costHeight}%"></span>
-          </div>
-          <small>${day.date.slice(8, 10)}</small>
-        </div>
-      `;
-    })
-    .join("");
+
+  const maxHours = Math.max(...ascendingDays.map(d => d.hours), 1);
+  const W = 700, H = 160, PAD_L = 36, PAD_B = 22, PAD_T = 10, PAD_R = 8;
+  const chartW = W - PAD_L - PAD_R;
+  const chartH = H - PAD_B - PAD_T;
+  const n = ascendingDays.length;
+  const slotW = chartW / n;
+  const barW = Math.max(4, Math.floor(slotW * 0.72));
+
+  let bars = "";
+  ascendingDays.forEach((day, i) => {
+    const x = PAD_L + i * slotW + (slotW - barW) / 2;
+    const hH = Math.max(2, (day.hours / maxHours) * chartH);
+    const hY = PAD_T + chartH - hH;
+    const label = day.date.slice(8, 10);
+    const labelX = x + barW / 2;
+    const isWeekend = [0,6].includes(new Date(`${day.date}T00:00:00`).getDay());
+
+    bars += `<rect class="chart-bar-h${isWeekend ? " chart-bar-weekend" : ""}" x="${x.toFixed(1)}" y="${hY.toFixed(1)}" width="${barW}" height="${hH.toFixed(1)}" rx="3"
+      data-tip="${formatDate(day.date)}: ${day.hours.toFixed(1)} h Â· ${day.employeesCount} os."/>`;
+
+    if (n <= 35) {
+      bars += `<text x="${labelX.toFixed(1)}" y="${H - 5}" text-anchor="middle" class="chart-label">${label}</text>`;
+    }
+  });
+
+  // Gridlines (3 lines)
+  let grid = "";
+  for (let i = 0; i <= 3; i++) {
+    const y = PAD_T + (chartH / 3) * i;
+    const val = ((3 - i) / 3 * maxHours).toFixed(0);
+    grid += `<line x1="${PAD_L}" y1="${y.toFixed(1)}" x2="${W - PAD_R}" y2="${y.toFixed(1)}" class="chart-grid"/>`;
+    grid += `<text x="${(PAD_L - 4).toFixed(1)}" y="${(y + 4).toFixed(1)}" text-anchor="end" class="chart-axis">${val}</text>`;
+  }
+
+  els.financeChart.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" class="chart-svg" style="width:100%;overflow:visible">
+      ${grid}
+      ${bars}
+      <line x1="${PAD_L}" y1="${PAD_T}" x2="${PAD_L}" y2="${PAD_T + chartH}" class="chart-axis-line"/>
+      <line x1="${PAD_L}" y1="${PAD_T + chartH}" x2="${W - PAD_R}" y2="${PAD_T + chartH}" class="chart-axis-line"/>
+    </svg>
+  `;
+
+  els.financeChart.querySelectorAll("[data-tip]").forEach(el => {
+    el.addEventListener("mouseenter", e => {
+      const tip = document.createElement("div");
+      tip.className = "chart-tooltip";
+      tip.textContent = e.target.dataset.tip;
+      document.body.appendChild(tip);
+      const r = e.target.getBoundingClientRect();
+      tip.style.left = `${r.left + r.width / 2 - tip.offsetWidth / 2}px`;
+      tip.style.top = `${r.top - tip.offsetHeight - 6 + window.scrollY}px`;
+      e.target._tip = tip;
+    });
+    el.addEventListener("mouseleave", e => { e.target._tip?.remove(); });
+  });
 }
+
+// â”€â”€ ANALYSIS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function renderAnalysis() {
   const summaries = getSummaries();
@@ -468,28 +667,82 @@ function renderAnalysis() {
     return b.hours - a.hours;
   });
 
+  if (!summaries.length) {
+    els.analysisList.innerHTML = `<p class="meta">Brak danych.</p>`;
+    return;
+  }
+
   els.analysisList.innerHTML = summaries
     .map((item) => {
       const norm = item.employee.norm || 0;
       const percent = norm ? Math.min((item.hours / norm) * 100, 140) : 0;
+      const isOver = item.hours > norm && norm > 0;
+      const isDone = item.hours >= norm && norm > 0;
+      const normPct = norm ? Math.round((item.hours / norm) * 100) : 0;
+
+      let badge = "";
+      let badgeCls = "";
+      if (!norm) {
+        badge = "Brak normy";
+        badgeCls = "badge-low";
+      } else if (isOver) {
+        badge = `+${item.overtime.toFixed(1)} h nadgodzin`;
+        badgeCls = "badge-over";
+      } else if (isDone) {
+        badge = "Norma wykonana";
+        badgeCls = "badge-ok";
+      } else {
+        badge = `${(norm - item.hours).toFixed(1)} h do normy`;
+        badgeCls = "badge-low";
+      }
+
       return `
-        <article class="row-card">
-          <div class="row-card-head">
+        <article class="analysis-card">
+          <div class="analysis-card-head">
             <div>
-              <strong>${escapeHtml(item.employee.name)}</strong>
-              <div class="meta">
-                ${escapeHtml(item.employee.position || "-")} · ${item.hours.toFixed(2)} h / ${norm} h normy · nadgodziny ${item.overtime.toFixed(2)} h
-                ${canViewFinancials() ? ` · ${money(item.employee.rate)}/h · koszt ${money(item.cost)}` : ""}
-              </div>
+              <strong style="font-size:1rem">${escapeHtml(item.employee.name)}</strong>
+              <div class="meta" style="margin-top:2px">${escapeHtml(item.employee.position || "Bez stanowiska")}</div>
             </div>
-            <strong>${norm ? Math.round((item.hours / norm) * 100) : 0}%</strong>
+            <span class="analysis-badge ${badgeCls}">${badge}</span>
           </div>
-          <div class="progress"><span style="width:${percent}%"></span></div>
+          <div class="analysis-stats">
+            <div class="analysis-stat">
+              <span>Godziny</span>
+              <strong class="${isOver ? 'over' : ''}">${item.hours.toFixed(1)} h</strong>
+            </div>
+            <div class="analysis-stat">
+              <span>Norma</span>
+              <strong>${norm || "â€“"} h</strong>
+            </div>
+            <div class="analysis-stat">
+              <span>WypeĹ‚nienie</span>
+              <strong class="${isOver ? 'over' : isDone ? 'ok' : ''}">${norm ? normPct + "%" : "â€“"}</strong>
+            </div>
+            <div class="analysis-stat">
+              <span>Dni pracy</span>
+              <strong>${item.days}</strong>
+            </div>
+            ${canViewFinancials() ? `
+            <div class="analysis-stat">
+              <span>Stawka</span>
+              <strong>${money(item.employee.rate)}/h</strong>
+            </div>
+            <div class="analysis-stat">
+              <span>Koszt caĹ‚kowity</span>
+              <strong>${money(item.cost)}</strong>
+            </div>
+            ` : ""}
+          </div>
+          <div class="progress">
+            <span style="width:${percent}%" class="${isOver ? 'over' : ''}"></span>
+          </div>
         </article>
       `;
     })
     .join("");
 }
+
+// â”€â”€ Links â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function renderLinks() {
   const base = `${location.origin}${location.pathname}`;
@@ -499,6 +752,8 @@ function renderLinks() {
   document.querySelector("#bossLink").textContent = `${base}?role=owner${apiPart}`;
   document.querySelector("#managerLink").textContent = `${base}?role=manager${apiPart}`;
 }
+
+// â”€â”€ Data helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 function getSummaries(shifts = getPeriodShifts()) {
   return state.employees.map((employee) => {
@@ -521,12 +776,7 @@ function getDailySummaries(shifts = getPeriodShifts()) {
   shifts.forEach((shift) => {
     const employee = findEmployee(shift.employeeId) || { name: "Usuniety pracownik", rate: 0, position: "" };
     const hours = calculatePaidHours(shift);
-    const item = {
-      shift,
-      employee,
-      hours,
-      cost: hours * Number(employee.rate || 0)
-    };
+    const item = { shift, employee, hours, cost: hours * Number(employee.rate || 0) };
     if (!grouped.has(shift.date)) grouped.set(shift.date, []);
     grouped.get(shift.date).push(item);
   });
@@ -558,32 +808,6 @@ function getDashboardShifts() {
   const start = els.dashboardFrom.value || `${currentMonth()}-01`;
   const end = els.dashboardTo.value || today();
   return state.shifts.filter((shift) => shift.date >= start && shift.date <= end);
-}
-
-function getScheduleRangeItems() {
-  const start = els.scheduleFrom.value || `${currentMonth()}-01`;
-  const end = els.scheduleTo.value || today();
-  return state.schedules.filter((shift) => shift.date >= start && shift.date <= end);
-}
-
-function groupScheduleByDay(plannedShifts) {
-  const grouped = new Map();
-  plannedShifts.forEach((shift) => {
-    const employee = findEmployee(shift.employeeId) || { name: "Usuniety pracownik", position: "" };
-    const item = {
-      shift,
-      employee,
-      hours: calculateHours({ ...shift, breakMinutes: 0, multiplier: 1 })
-    };
-    if (!grouped.has(shift.date)) grouped.set(shift.date, []);
-    grouped.get(shift.date).push(item);
-  });
-  return [...grouped.entries()]
-    .map(([date, items]) => ({
-      date,
-      items: items.sort((a, b) => `${a.shift.start}${a.employee.name}`.localeCompare(`${b.shift.start}${b.employee.name}`, "pl"))
-    }))
-    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function applyDashboardQuickRange() {
@@ -720,18 +944,14 @@ function exportAccountingReport() {
     ["Raport", rangeLabel(range), date],
     [],
     ["Podsumowanie pracownikow"],
-    ["Pracownik", "Stanowisko", "Godziny", "Stawka", "Zarobki"]
+    ["Pracownik", "Stanowisko", "Godziny", "Stawka (zl/h)", "Zarobki (zl)"]
   ];
 
   const employeeRows = state.employees
     .map((employee) => {
       const employeeShifts = shifts.filter((shift) => shift.employeeId === employee.id);
       const hours = employeeShifts.reduce((sum, shift) => sum + calculatePaidHours(shift), 0);
-      return {
-        employee,
-        hours,
-        cost: hours * Number(employee.rate || 0)
-      };
+      return { employee, hours, cost: hours * Number(employee.rate || 0) };
     })
     .filter((item) => item.hours > 0)
     .sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pl"));
@@ -740,17 +960,17 @@ function exportAccountingReport() {
     rows.push([
       item.employee.name,
       item.employee.position || "",
-      item.hours.toFixed(2),
-      Number(item.employee.rate || 0).toFixed(2),
-      item.cost.toFixed(2)
+      plNum(item.hours),
+      plNum(Number(item.employee.rate || 0)),
+      plNum(item.cost)
     ]);
   });
 
   rows.push([]);
-  rows.push(["Suma", "", employeeRows.reduce((sum, item) => sum + item.hours, 0).toFixed(2), "", employeeRows.reduce((sum, item) => sum + item.cost, 0).toFixed(2)]);
+  rows.push(["Suma", "", plNum(employeeRows.reduce((sum, item) => sum + item.hours, 0)), "", plNum(employeeRows.reduce((sum, item) => sum + item.cost, 0))]);
   rows.push([]);
   rows.push(["Szczegoly dzienne"]);
-  rows.push(["Data", "Pracownik", "Stanowisko", "Start", "Koniec", "Godziny", "Stawka", "Zarobki", "Notatka"]);
+  rows.push(["Data", "Pracownik", "Stanowisko", "Start", "Koniec", "Godziny", "Stawka (zl/h)", "Zarobki (zl)", "Notatka"]);
 
   getDailySummaries(shifts)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -762,9 +982,9 @@ function exportAccountingReport() {
           item.employee.position || "",
           item.shift.start,
           item.shift.end,
-          item.hours.toFixed(2),
-          Number(item.employee.rate || 0).toFixed(2),
-          item.cost.toFixed(2),
+          plNum(item.hours),
+          plNum(Number(item.employee.rate || 0)),
+          plNum(item.cost),
           item.shift.note || ""
         ]);
       });
@@ -772,6 +992,10 @@ function exportAccountingReport() {
 
   const csv = rows.map((row) => row.map(csvCell).join(";")).join("\n");
   download(`raport-ksiegowosc-${range}-${date}.csv`, `\uFEFF${csv}`, "text/csv;charset=utf-8");
+}
+
+function plNum(value) {
+  return String(Number(value || 0).toFixed(2)).replace(".", ",");
 }
 
 function importJson(event) {
@@ -796,6 +1020,274 @@ function importJson(event) {
   reader.readAsText(file);
 }
 
+function importCsv(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const extension = file.name.split(".").pop().toLowerCase();
+  if (["xlsx", "xls"].includes(extension)) {
+    importExcelWorkbook(file, event.target);
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const rows = parseDelimitedText(reader.result);
+      importRows(rows);
+    } catch (error) {
+      showToast(error.message || "Nie udalo sie zaimportowac CSV");
+    } finally {
+      event.target.value = "";
+    }
+  };
+  reader.readAsText(file, "utf-8");
+}
+
+function importExcelWorkbook(file, input) {
+  if (!window.XLSX) {
+    showToast("Brak biblioteki Excel. Zapisz plik jako CSV.");
+    input.value = "";
+    return;
+  }
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const workbook = XLSX.read(reader.result, { type: "array", cellDates: true });
+      for (const sheetName of workbook.SheetNames) {
+        const sheet = workbook.Sheets[sheetName];
+        const rows = XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: "" });
+        if (findImportTable(rows)) {
+          importRows(rows, sheetName);
+          return;
+        }
+      }
+      throw new Error("Nie znaleziono arkusza z kolumnami Pracownik, Data, Start, Koniec");
+    } catch (error) {
+      showToast(error.message || "Nie udalo sie zaimportowac Excela");
+    } finally {
+      input.value = "";
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function importRows(rows, sourceName = "") {
+  if (rows.length < 2) throw new Error("Pusty plik");
+  const table = findImportTable(rows);
+  if (!table) {
+    throw new Error("Brak wymaganych kolumn");
+  }
+  const { indexes, dataRows } = table;
+
+  let imported = 0;
+  let skipped = 0;
+  dataRows.forEach((row) => {
+    const employeeNameValue = cleanCell(row[indexes.employee]);
+    const date = normalizeDateCell(row[indexes.date]);
+    const start = normalizeTimeCell(row[indexes.start]);
+    const end = normalizeTimeCell(row[indexes.end]);
+    const rate = indexes.rate >= 0 ? normalizeNumberCell(row[indexes.rate]) : null;
+    if (!employeeNameValue || !date || !start || !end) {
+      if (row.some((value) => cleanCell(value))) skipped++;
+      return;
+    }
+    const employee = findOrCreateEmployee(employeeNameValue, rate);
+    const duplicate = state.shifts.some((shift) =>
+      shift.employeeId === employee.id &&
+      shift.date === date &&
+      shift.start === start &&
+      shift.end === end
+    );
+    if (duplicate) {
+      skipped++;
+      return;
+    }
+    state.shifts.push({
+      id: crypto.randomUUID(),
+      employeeId: employee.id,
+      date,
+      start,
+      end,
+      breakMinutes: 0,
+      type: "regular",
+      multiplier: 1,
+      note: indexes.note >= 0 ? cleanCell(row[indexes.note]) : ""
+    });
+    imported++;
+  });
+
+  if (!imported) throw new Error(`Brak poprawnych wierszy. Sprawdz format daty i godzin.`);
+  saveState();
+  renderAll();
+  const sourceLabel = sourceName ? ` z ${sourceName}` : "";
+  showToast(skipped ? `Zaimportowano ${imported}${sourceLabel}, pominieto ${skipped}` : `Zaimportowano ${imported} wpisow${sourceLabel}`);
+  autoSaveRemote();
+}
+
+function findImportTable(rows) {
+  const maxHeaderRows = Math.min(rows.length, 25);
+  for (let rowIndex = 0; rowIndex < maxHeaderRows; rowIndex++) {
+    const headers = (rows[rowIndex] || []).map(normalizeHeader);
+    const indexes = {
+      employee: findHeaderIndex(headers, ["pracownik", "imie i nazwisko", "nazwisko", "employee"]),
+      rate: findHeaderIndex(headers, ["stawka", "stawka godzinowa", "rate"]),
+      date: findHeaderIndex(headers, ["data", "date", "dzien"]),
+      start: findHeaderIndex(headers, ["start", "od", "przyjscie", "godzina przyjscia"]),
+      end: findHeaderIndex(headers, ["koniec", "do", "end", "wyjscie"]),
+      note: findHeaderIndex(headers, ["notatka", "uwagi", "note"])
+    };
+    if (indexes.employee >= 0 && indexes.date >= 0 && indexes.start >= 0 && indexes.end >= 0) {
+      return {
+        indexes,
+        dataRows: rows.slice(rowIndex + 1)
+      };
+    }
+  }
+  return null;
+}
+
+function parseDelimitedText(text) {
+  const delimiter = detectDelimiter(text);
+  const rows = [];
+  let row = [];
+  let cell = "";
+  let inQuotes = false;
+  const normalized = String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+
+  for (let i = 0; i < normalized.length; i++) {
+    const char = normalized[i];
+    const next = normalized[i + 1];
+    if (char === '"' && inQuotes && next === '"') {
+      cell += '"';
+      i++;
+    } else if (char === '"') {
+      inQuotes = !inQuotes;
+    } else if (char === delimiter && !inQuotes) {
+      row.push(cell);
+      cell = "";
+    } else if (char === "\n" && !inQuotes) {
+      row.push(cell);
+      if (row.some((value) => cleanCell(value))) rows.push(row);
+      row = [];
+      cell = "";
+    } else {
+      cell += char;
+    }
+  }
+  row.push(cell);
+  if (row.some((value) => cleanCell(value))) rows.push(row);
+  return rows;
+}
+
+function detectDelimiter(text) {
+  const firstLine = String(text || "").split(/\r?\n/)[0] || "";
+  const semicolons = (firstLine.match(/;/g) || []).length;
+  const commas = (firstLine.match(/,/g) || []).length;
+  const tabs = (firstLine.match(/\t/g) || []).length;
+  if (tabs > semicolons && tabs > commas) return "\t";
+  return semicolons >= commas ? ";" : ",";
+}
+
+function normalizeHeader(value) {
+  return cleanCell(value)
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ");
+}
+
+function findHeaderIndex(headers, names) {
+  return headers.findIndex((header) => names.includes(header));
+}
+
+function cleanCell(value) {
+  return String(value ?? "").replace(/^\uFEFF/, "").trim();
+}
+
+function normalizeNumberCell(value) {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  const text = cleanCell(value).replace(/\s/g, "").replace(",", ".");
+  if (!text) return null;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : null;
+}
+
+function normalizeDateCell(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return toDateInputValue(value);
+  }
+  if (typeof value === "number") {
+    const date = excelSerialToDate(value);
+    if (date) return toDateInputValue(date);
+  }
+  const text = cleanCell(value);
+  if (!text) return "";
+  if (/^\d+([,.]\d+)?$/.test(text)) {
+    const date = excelSerialToDate(Number(text.replace(",", ".")));
+    if (date) return toDateInputValue(date);
+  }
+  const isoMatch = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
+  const plMatch = text.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})(?:\s+\d{1,2}:\d{2}(?::\d{2})?)?$/);
+  if (plMatch) {
+    const year = plMatch[3].length === 2 ? `20${plMatch[3]}` : plMatch[3];
+    return `${year}-${plMatch[2].padStart(2, "0")}-${plMatch[1].padStart(2, "0")}`;
+  }
+  return "";
+}
+
+function normalizeTimeCell(value) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) {
+    return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
+  }
+  if (typeof value === "number") {
+    const fraction = value >= 1 ? value % 1 : value;
+    return fractionDayToTime(fraction);
+  }
+  const text = cleanCell(value).replace(".", ":");
+  if (!text) return "";
+  if (/^0?[,.]\d+$/.test(text)) {
+    return fractionDayToTime(Number(text.replace(",", ".")));
+  }
+  const match = text.match(/^(\d{1,2})(?::(\d{1,2}))?(?::\d{1,2})?$/);
+  if (!match) return "";
+  const hours = Number(match[1]);
+  const minutes = Number(match[2] || 0);
+  if (hours > 23 || minutes > 59) return "";
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function excelSerialToDate(serial) {
+  if (!Number.isFinite(serial) || serial < 1) return null;
+  const utcDays = Math.floor(serial - 25569);
+  return new Date(utcDays * 86400 * 1000);
+}
+
+function fractionDayToTime(value) {
+  if (!Number.isFinite(value) || value < 0 || value >= 1) return "";
+  const totalMinutes = Math.round(value * 24 * 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
+}
+
+function findOrCreateEmployee(name, rate = null) {
+  const normalizedName = name.toLowerCase();
+  let employee = state.employees.find((item) => item.name.toLowerCase() === normalizedName);
+  if (!employee) {
+    employee = {
+      id: crypto.randomUUID(),
+      name,
+      position: "",
+      rate: rate || 0,
+      norm: 168
+    };
+    state.employees.push(employee);
+  } else if (!Number(employee.rate || 0) && rate) {
+    employee.rate = rate;
+  }
+  return employee;
+}
+
 function saveSettings(event) {
   event.preventDefault();
   localStorage.setItem(API_URL_KEY, els.apiUrl.value.trim());
@@ -816,10 +1308,7 @@ async function syncRemote() {
 
 async function loadRemote() {
   const apiUrl = getApiUrl();
-  if (!apiUrl) {
-    showToast("Brak linku API");
-    return;
-  }
+  if (!apiUrl) { showToast("Brak linku API"); return; }
   try {
     const data = await jsonp(apiUrl);
     if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidlowe dane");
@@ -834,10 +1323,7 @@ async function loadRemote() {
 
 async function saveRemote() {
   const apiUrl = getApiUrl();
-  if (!apiUrl) {
-    showToast("Brak linku API");
-    return;
-  }
+  if (!apiUrl) { showToast("Brak linku API"); return; }
   try {
     await fetch(apiUrl, {
       method: "POST",
@@ -866,49 +1352,54 @@ function jsonp(url) {
     const script = document.createElement("script");
     const separator = url.includes("?") ? "&" : "?";
     script.src = `${url}${separator}callback=${callback}`;
-    script.onerror = () => {
-      cleanup();
-      reject(new Error("JSONP error"));
-    };
-    window[callback] = (data) => {
-      cleanup();
-      resolve(data);
-    };
-    function cleanup() {
-      delete window[callback];
-      script.remove();
-    }
+    script.onerror = () => { cleanup(); reject(new Error("JSONP error")); };
+    window[callback] = (data) => { cleanup(); resolve(data); };
+    function cleanup() { delete window[callback]; script.remove(); }
     document.body.appendChild(script);
   });
 }
 
 function seedDemoShifts() {
-  if (state.shifts.length || !state.employees.length) return;
   const [year, month] = currentMonth().split("-");
-  state.shifts = state.employees.flatMap((employee, index) => [
-    {
-      id: crypto.randomUUID(),
-      employeeId: employee.id,
-      date: `${year}-${month}-0${index + 1}`,
-      start: "08:00",
-      end: "16:00",
-      breakMinutes: 0,
-      type: "regular",
-      multiplier: 1,
-      note: ""
-    },
-    {
-      id: crypto.randomUUID(),
-      employeeId: employee.id,
-      date: `${year}-${month}-1${index + 1}`,
-      start: "10:00",
-      end: "18:00",
-      breakMinutes: 0,
-      type: "regular",
-      multiplier: 1,
-      note: ""
-    }
-  ]);
+  const days = ["02","03","04","05","06","09","10","11","12","13","16","17","18","19","20"];
+  const starts = ["07:00","08:00","10:00","12:00","14:00","07:00","09:00","08:00","10:00","07:00","08:00","10:00","07:00","09:00","08:00"];
+  const ends   = ["15:00","16:00","18:00","20:00","22:00","15:00","17:00","16:00","18:00","15:00","16:00","18:00","15:00","17:00","16:00"];
+
+  if (!state.shifts.length && state.employees.length) {
+    state.shifts = state.employees.flatMap((employee, empIdx) =>
+      [0,1,2,3].map(i => {
+        const dayIdx = (empIdx * 4 + i) % days.length;
+        return {
+          id: crypto.randomUUID(),
+          employeeId: employee.id,
+          date: `${year}-${month}-${days[dayIdx]}`,
+          start: starts[dayIdx],
+          end: ends[dayIdx],
+          breakMinutes: 30,
+          type: "regular",
+          multiplier: 1,
+          note: ""
+        };
+      })
+    );
+  }
+
+  if (!state.schedules.length && state.employees.length) {
+    state.schedules = state.employees.flatMap((employee, empIdx) =>
+      [0,1,2,3,4].map(i => {
+        const dayIdx = (empIdx * 5 + i) % days.length;
+        return {
+          id: crypto.randomUUID(),
+          employeeId: employee.id,
+          date: `${year}-${month}-${days[dayIdx]}`,
+          start: starts[dayIdx],
+          end: ends[dayIdx],
+          note: ""
+        };
+      })
+    );
+  }
+
   saveState();
 }
 
@@ -947,7 +1438,10 @@ function today() {
 }
 
 function toDateInputValue(date) {
-  return date.toISOString().slice(0, 10);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
 }
 
 function rangeLabel(range) {
@@ -1006,3 +1500,19 @@ window.deleteEmployee = deleteEmployee;
 window.deleteShift = deleteShift;
 window.deleteSchedule = deleteSchedule;
 window.toggleDayDetails = toggleDayDetails;
+window.toggleCalDay = function(dateStr) {
+  const el = document.querySelector(`#calday-${dateStr}`);
+  if (!el) return;
+  const isHidden = el.classList.contains("is-hidden");
+  // Close all others
+  document.querySelectorAll(".cal-day-detail").forEach(d => d.classList.add("is-hidden"));
+  document.querySelectorAll(".cal-cell.cal-selected").forEach(c => c.classList.remove("cal-selected"));
+  if (isHidden) {
+    el.classList.remove("is-hidden");
+    const cell = document.querySelector(`.cal-cell[data-date="${dateStr}"]`);
+    if (cell) cell.classList.add("cal-selected");
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+};
+
+

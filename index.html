@@ -68,9 +68,14 @@
               Import
               <input id="importJsonInput" type="file" accept="application/json" />
             </label>
+            <label class="ghost-button file-button">
+              Import Excel
+              <input id="importCsvInput" type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,text/plain" />
+            </label>
           </div>
         </header>
 
+        <!-- WPISY GODZIN -->
         <section id="entry" class="view active">
           <div class="split-layout">
             <form id="shiftForm" class="panel form-panel">
@@ -80,32 +85,19 @@
                   <h2>Dodaj zmianę</h2>
                 </div>
               </div>
-
               <label>
                 Pracownik
                 <select id="shiftEmployee" required></select>
               </label>
-
               <div class="form-grid">
-                <label>
-                  Data
-                  <input id="shiftDate" type="date" required />
-                </label>
-                <label>
-                  Start
-                  <input id="shiftStart" type="time" value="08:00" required />
-                </label>
-                <label>
-                  Koniec
-                  <input id="shiftEnd" type="time" value="16:00" required />
-                </label>
+                <label>Data <input id="shiftDate" type="date" required /></label>
+                <label>Start <input id="shiftStart" type="time" value="08:00" required /></label>
+                <label>Koniec <input id="shiftEnd" type="time" value="16:00" required /></label>
               </div>
-
               <label>
                 Notatka
                 <textarea id="shiftNote" rows="3" placeholder="np. zastępstwo, praca w nocy, uwagi do grafiku"></textarea>
               </label>
-
               <button class="primary-button" type="submit">Zapisz zmianę</button>
             </form>
 
@@ -121,6 +113,7 @@
           </div>
         </section>
 
+        <!-- GRAFIK -->
         <section id="schedule" class="view">
           <div class="split-layout">
             <form id="scheduleForm" class="panel form-panel manager-only">
@@ -130,58 +123,40 @@
                   <h2>Dodaj do grafiku</h2>
                 </div>
               </div>
-
               <label>
                 Pracownik
                 <select id="scheduleEmployee" required></select>
               </label>
-
               <div class="form-grid">
-                <label>
-                  Data
-                  <input id="scheduleDate" type="date" required />
-                </label>
-                <label>
-                  Start
-                  <input id="scheduleStart" type="time" value="08:00" required />
-                </label>
-                <label>
-                  Koniec
-                  <input id="scheduleEnd" type="time" value="16:00" required />
-                </label>
+                <label>Data <input id="scheduleDate" type="date" required /></label>
+                <label>Godzina przyjscia <input id="scheduleStart" type="time" value="08:00" required /></label>
               </div>
-
               <label>
                 Notatka
                 <textarea id="scheduleNote" rows="3" placeholder="np. kasa, magazyn, zamkniecie lokalu"></textarea>
               </label>
-
               <button class="primary-button" type="submit">Dodaj do grafiku</button>
             </form>
 
             <div class="panel" id="schedulePrintArea">
               <div class="panel-header">
                 <div>
-                  <p class="eyebrow">Grafik pracownikow</p>
+                  <p class="eyebrow">Grafik pracowników</p>
                   <h2>Kto pracuje danego dnia</h2>
                 </div>
                 <div class="schedule-actions">
-                  <label>
-                    Od
-                    <input id="scheduleFrom" type="date" />
-                  </label>
-                  <label>
-                    Do
-                    <input id="scheduleTo" type="date" />
-                  </label>
+                  <label>Od <input id="scheduleFrom" type="date" /></label>
+                  <label>Do <input id="scheduleTo" type="date" /></label>
                   <button id="printScheduleBtn" class="ghost-button" type="button">PDF</button>
                 </div>
               </div>
               <div id="scheduleCalendar" class="schedule-calendar"></div>
+              <div id="scheduleMatrix" class="schedule-matrix"></div>
             </div>
           </div>
         </section>
 
+        <!-- DASHBOARD -->
         <section id="dashboard" class="view">
           <div class="panel dashboard-range">
             <div class="panel-header">
@@ -191,14 +166,8 @@
               </div>
             </div>
             <div class="report-controls">
-              <label>
-                Od
-                <input id="dashboardFrom" type="date" />
-              </label>
-              <label>
-                Do
-                <input id="dashboardTo" type="date" />
-              </label>
+              <label>Od <input id="dashboardFrom" type="date" /></label>
+              <label>Do <input id="dashboardTo" type="date" /></label>
               <label>
                 Szybki zakres
                 <select id="dashboardQuickRange">
@@ -216,43 +185,47 @@
               <span>Łącznie godzin</span>
               <strong id="totalHours">0</strong>
             </article>
-            <article class="metric">
-              <span>Aktywni pracownicy</span>
-              <strong id="activeEmployees">0</strong>
-            </article>
             <article class="metric finance-visible">
               <span>Koszt wynagrodzeń</span>
               <strong id="totalPayroll">0 zł</strong>
             </article>
+            <article class="metric finance-visible">
+              <span>Nadgodziny łącznie</span>
+              <strong id="totalOvertime">0 h</strong>
+            </article>
             <article class="metric">
-              <span>Średnio na osobę</span>
-              <strong id="avgHours">0</strong>
+              <span>Dni z obsadą</span>
+              <strong id="daysWithStaff">0</strong>
             </article>
             <article class="metric finance-visible">
-              <span>Najdroższy dzień</span>
-              <strong id="peakDayCost">0 zł</strong>
+              <span>Koszt / dzień roboczy</span>
+              <strong id="costPerDay">0 zł</strong>
+            </article>
+            <article class="metric">
+              <span>Śr. godzin / dzień</span>
+              <strong id="avgHoursPerDay">0 h</strong>
             </article>
           </div>
 
           <div class="panel">
             <div class="panel-header">
               <div>
-                <p class="eyebrow">Podsumowanie dla szefa</p>
-                <h2>Dni i szczegóły pracy</h2>
+                <p class="eyebrow">Kto kiedy pracował</p>
+                <h2>Kliknij dzień aby zobaczyć szczegóły</h2>
               </div>
               <input id="dashboardSearch" type="search" placeholder="Szukaj dnia lub pracownika" />
             </div>
             <div id="dailySummary" class="daily-summary"></div>
           </div>
 
-          <div class="panel report-panel finance-visible">
+          <div class="panel report-panel">
             <div class="panel-header">
               <div>
-                <p class="eyebrow">Finanse</p>
-                <h2>Koszty i godziny dzien po dniu</h2>
+                <p class="eyebrow">Wykres aktywności</p>
+                <h2>Godziny pracy dzień po dniu</h2>
               </div>
             </div>
-            <div id="financeChart" class="mini-chart"></div>
+            <div id="financeChart" class="finance-chart-wrap"></div>
           </div>
 
           <div class="panel report-panel finance-visible">
@@ -271,15 +244,13 @@
                   <option value="day">Dzień</option>
                 </select>
               </label>
-              <label>
-                Data raportu
-                <input id="reportDate" type="date" />
-              </label>
+              <label>Data raportu <input id="reportDate" type="date" /></label>
               <button id="reportCsvBtn" class="primary-button" type="button">Pobierz raport CSV</button>
             </div>
           </div>
         </section>
 
+        <!-- STAWKI -->
         <section id="rates" class="view">
           <div class="split-layout">
             <form id="employeeForm" class="panel form-panel">
@@ -296,17 +267,11 @@
               </label>
               <label>
                 Stanowisko / dział
-                <input id="employeePosition" type="text" placeholder="np. produkcja, biuro, magazyn" />
+                <input id="employeePosition" type="text" placeholder="np. kuchnia, sala, bar" />
               </label>
               <div class="form-grid">
-                <label>
-                  Stawka godzinowa
-                  <input id="employeeRate" type="number" min="0" step="0.01" value="0" />
-                </label>
-                <label>
-                  Norma miesięczna
-                  <input id="employeeNorm" type="number" min="0" step="0.5" value="168" />
-                </label>
+                <label>Stawka godzinowa <input id="employeeRate" type="number" min="0" step="0.01" value="0" /></label>
+                <label>Norma miesięczna <input id="employeeNorm" type="number" min="0" step="0.5" value="168" /></label>
               </div>
               <button class="primary-button" type="submit">Zapisz pracownika</button>
               <button id="resetEmployeeForm" class="ghost-button" type="button">Wyczyść formularz</button>
@@ -324,6 +289,7 @@
           </div>
         </section>
 
+        <!-- ANALIZA -->
         <section id="analysis" class="view">
           <div class="panel">
             <div class="panel-header">
@@ -342,6 +308,7 @@
           </div>
         </section>
 
+        <!-- LINKI -->
         <section id="sharing" class="view">
           <div class="panel">
             <div class="panel-header">
@@ -368,12 +335,12 @@
               </div>
             </div>
             <p class="note">
-              Ta aplikacja działa bez własnego serwera. Do wspólnych danych użyj Google Sheets i wklej link API w zakładce
-              Ustawienia.
+              Ta aplikacja działa bez własnego serwera. Do wspólnych danych użyj Google Sheets i wklej link API w zakładce Ustawienia.
             </p>
           </div>
         </section>
 
+        <!-- USTAWIENIA -->
         <section id="settings" class="view">
           <div class="panel">
             <div class="panel-header">
@@ -394,8 +361,7 @@
               </div>
             </form>
             <p class="note">
-              Jeśli pole jest puste, dane zapisują się tylko w tej przeglądarce. Po wklejeniu linku API przycisk
-              Synchronizuj będzie pobierał i zapisywał dane w Google Sheets.
+              Jeśli pole jest puste, dane zapisują się tylko w tej przeglądarce. Po wklejeniu linku API przycisk Synchronizuj będzie pobierał i zapisywał dane w Google Sheets.
             </p>
           </div>
         </section>
@@ -403,6 +369,7 @@
     </div>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <script src="app.js"></script>
   </body>
 </html>
