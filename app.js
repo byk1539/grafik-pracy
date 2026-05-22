@@ -251,6 +251,9 @@ function applyRole() {
   document.querySelectorAll(".manager-only").forEach((el) => {
     el.classList.toggle("is-hidden", role !== "manager");
   });
+  document.querySelectorAll(".manager-tools").forEach((el) => {
+    el.classList.toggle("is-hidden", role === "input");
+  });
   document.querySelectorAll(".finance-visible").forEach((el) => {
     el.classList.toggle("is-hidden", !canViewFinancials());
   });
