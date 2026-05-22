@@ -101,7 +101,7 @@ const els = {
 
 boot();
 
-function boot() {
+async function boot() {
   els.roleLabel.textContent = roleNames[role];
   els.periodMonth.value = currentMonth();
   els.shiftDate.value = today();
@@ -115,7 +115,12 @@ function boot() {
   els.apiUrl.value = localStorage.getItem(API_URL_KEY) || "";
   applyRole();
   bindEvents();
-  seedDemoShifts();
+  if (getApiUrl()) {
+    const loaded = await loadRemote({ silent: true, render: false });
+    if (loaded) showToast("Polaczono z Google Sheets");
+  } else {
+    seedDemoShifts();
+  }
   renderAll();
 }
 
@@ -237,6 +242,11 @@ function canViewFinancials() {
 }
 
 function showView(viewId) {
+  const navItem = els.navItems.find((item) => item.dataset.view === viewId);
+  if (navItem?.classList.contains("is-hidden")) {
+    const firstAllowed = els.navItems.find((item) => !item.classList.contains("is-hidden"));
+    viewId = firstAllowed?.dataset.view || "entry";
+  }
   els.navItems.forEach((item) => item.classList.toggle("active", item.dataset.view === viewId));
   els.views.forEach((view) => view.classList.toggle("active", view.id === viewId));
   els.viewTitle.textContent = viewTitles[viewId] || "Grafik";
@@ -285,10 +295,10 @@ function renderShiftList() {
           <div class="row-card-head">
             <div>
               <strong>${escapeHtml(employee?.name || "Usuniety pracownik")}</strong>
-              <div class="meta">${formatDate(shift.date)} Â· ${shift.start}â€“${shift.end} Â· ${hours.toFixed(1)} h</div>
+            <div class="meta">${formatDate(shift.date)} | ${shift.start}-${shift.end} | ${hours.toFixed(1)} h</div>
             </div>
             <div class="row-actions">
-              <button class="small-button danger" type="button" title="Usun" onclick="deleteShift('${shift.id}')">âś•</button>
+              <button class="small-button danger" type="button" title="Usun" onclick="deleteShift('${shift.id}')">Usun</button>
             </div>
           </div>
           ${shift.note ? `<div class="meta">${escapeHtml(shift.note)}</div>` : ""}
@@ -312,11 +322,11 @@ function renderEmployees() {
         <div class="row-card-head">
           <div>
             <strong>${escapeHtml(employee.name)}</strong>
-            <div class="meta">${escapeHtml(employee.position || "Bez dzialu")} Â· ${money(employee.rate)}/h Â· norma ${employee.norm || 0} h</div>
+            <div class="meta">${escapeHtml(employee.position || "Bez dzialu")} | ${money(employee.rate)}/h | norma ${employee.norm || 0} h</div>
           </div>
           <div class="row-actions">
-            <button class="small-button" type="button" title="Edytuj" onclick="editEmployee('${employee.id}')">âśŽ</button>
-            <button class="small-button danger" type="button" title="Usun" onclick="deleteEmployee('${employee.id}')">âś•</button>
+            <button class="small-button" type="button" title="Edytuj" onclick="editEmployee('${employee.id}')">Edytuj</button>
+            <button class="small-button danger" type="button" title="Usun" onclick="deleteEmployee('${employee.id}')">Usun</button>
           </div>
         </div>
       </article>
@@ -792,18 +802,6 @@ function getDailySummaries(shifts = getPeriodShifts()) {
     .sort((a, b) => b.date.localeCompare(a.date));
 }
 
-function getReportShifts() {
-  const range = els.reportRange.value;
-  const date = els.reportDate.value || today();
-  if (range === "day") return state.shifts.filter((shift) => shift.date === date);
-  if (range === "week") {
-    const [start, end] = getWeekBounds(date);
-    return state.shifts.filter((shift) => shift.date >= start && shift.date <= end);
-  }
-  const month = date.slice(0, 7);
-  return state.shifts.filter((shift) => shift.date.startsWith(month));
-}
-
 function getDashboardShifts() {
   const start = els.dashboardFrom.value || `${currentMonth()}-01`;
   const end = els.dashboardTo.value || today();
@@ -937,16 +935,15 @@ function exportCsv() {
 }
 
 function exportAccountingReport() {
-  const shifts = getReportShifts();
+  if (!window.XLSX) {
+    showToast("Brak biblioteki Excel. Sprawdz polaczenie z internetem.");
+    return;
+  }
+
+  const context = getReportContext();
+  const shifts = context.shifts;
   const range = els.reportRange.value;
   const date = els.reportDate.value || today();
-  const rows = [
-    ["Raport", rangeLabel(range), date],
-    [],
-    ["Podsumowanie pracownikow"],
-    ["Pracownik", "Stanowisko", "Godziny", "Stawka (zl/h)", "Zarobki (zl)"]
-  ];
-
   const employeeRows = state.employees
     .map((employee) => {
       const employeeShifts = shifts.filter((shift) => shift.employeeId === employee.id);
@@ -956,42 +953,135 @@ function exportAccountingReport() {
     .filter((item) => item.hours > 0)
     .sort((a, b) => a.employee.name.localeCompare(b.employee.name, "pl"));
 
-  employeeRows.forEach((item) => {
-    rows.push([
+  const dailyRows = getDailySummaries(shifts).sort((a, b) => a.date.localeCompare(b.date));
+  const totalHours = round2(employeeRows.reduce((sum, item) => sum + item.hours, 0));
+  const totalCost = round2(employeeRows.reduce((sum, item) => sum + item.cost, 0));
+  const daysWithStaff = dailyRows.filter((day) => day.employeesCount > 0).length;
+  const busiestDay = dailyRows.reduce((best, day) => (!best || day.hours > best.hours ? day : best), null);
+
+  const summaryRows = [
+    ["Raport dla ksiegowosci"],
+    ["Zakres", rangeLabel(range)],
+    ["Okres", `${formatDate(context.start)} - ${formatDate(context.end)}`],
+    ["Wygenerowano", new Date().toLocaleString("pl-PL")],
+    [],
+    [range === "month" ? "Podsumowanie miesiaca" : "Podsumowanie okresu"],
+    ["Lacznie godzin", totalHours],
+    ["Laczne wydatki na wyplaty", totalCost],
+    ["Dni z praca", daysWithStaff],
+    ["Dzien z najwieksza iloscia godzin", busiestDay ? formatDate(busiestDay.date) : ""],
+    ["Godziny w tym dniu", busiestDay ? round2(busiestDay.hours) : 0],
+    [],
+    ["Podsumowanie pracownikow"],
+    ["Pracownik", "Godziny", "Stawka (zl/h)", "Zarobki (zl)"],
+    ...employeeRows.map((item) => [
       item.employee.name,
-      item.employee.position || "",
-      plNum(item.hours),
-      plNum(Number(item.employee.rate || 0)),
-      plNum(item.cost)
+      round2(item.hours),
+      round2(Number(item.employee.rate || 0)),
+      round2(item.cost)
+    ]),
+    ["Suma", totalHours, "", totalCost]
+  ];
+
+  const scheduleRows = [
+    ["Data", "Pracownik", "Start", "Koniec", "Godziny", "Stawka (zl/h)", "Zarobki (zl)", "Notatka"]
+  ];
+  dailyRows.forEach((day) => {
+    day.items.forEach((item) => {
+      scheduleRows.push([
+        formatDate(item.shift.date),
+        item.employee.name,
+        item.shift.start,
+        item.shift.end,
+        round2(item.hours),
+        round2(Number(item.employee.rate || 0)),
+        round2(item.cost),
+        item.shift.note || ""
+      ]);
+    });
+  });
+
+  const dayChartRows = [
+    ["Data", "Dzien tygodnia", "Godziny", "Liczba pracownikow", "Zarobki (zl)"]
+  ];
+  dailyRows.forEach((day) => {
+    dayChartRows.push([
+      formatDate(day.date),
+      weekdayName(day.date),
+      round2(day.hours),
+      day.employeesCount,
+      round2(day.cost)
     ]);
   });
 
-  rows.push([]);
-  rows.push(["Suma", "", plNum(employeeRows.reduce((sum, item) => sum + item.hours, 0)), "", plNum(employeeRows.reduce((sum, item) => sum + item.cost, 0))]);
-  rows.push([]);
-  rows.push(["Szczegoly dzienne"]);
-  rows.push(["Data", "Pracownik", "Stanowisko", "Start", "Koniec", "Godziny", "Stawka (zl/h)", "Zarobki (zl)", "Notatka"]);
+  const workbook = XLSX.utils.book_new();
+  appendReportSheet(workbook, "Podsumowanie", summaryRows);
+  appendReportSheet(workbook, "Harmonogram", scheduleRows);
+  appendReportSheet(workbook, "Dni i wykres", dayChartRows);
+  XLSX.writeFile(workbook, `raport-ksiegowosc-${range}-${date}.xlsx`);
+  showToast("Raport Excel wygenerowany");
+}
 
-  getDailySummaries(shifts)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .forEach((day) => {
-      day.items.forEach((item) => {
-        rows.push([
-          item.shift.date,
-          item.employee.name,
-          item.employee.position || "",
-          item.shift.start,
-          item.shift.end,
-          plNum(item.hours),
-          plNum(Number(item.employee.rate || 0)),
-          plNum(item.cost),
-          item.shift.note || ""
-        ]);
-      });
+function getReportContext() {
+  const range = els.reportRange.value;
+  const date = els.reportDate.value || today();
+  if (range === "day") {
+    return {
+      range,
+      date,
+      start: date,
+      end: date,
+      shifts: state.shifts.filter((shift) => shift.date === date)
+    };
+  }
+  if (range === "week") {
+    const [start, end] = getWeekBounds(date);
+    return {
+      range,
+      date,
+      start,
+      end,
+      shifts: state.shifts.filter((shift) => shift.date >= start && shift.date <= end)
+    };
+  }
+  const [start, end] = getMonthBounds(date);
+  return {
+    range,
+    date,
+    start,
+    end,
+    shifts: state.shifts.filter((shift) => shift.date >= start && shift.date <= end)
+  };
+}
+
+function appendReportSheet(workbook, name, rows) {
+  const sheet = XLSX.utils.aoa_to_sheet(rows);
+  sheet["!cols"] = getColumnWidths(rows);
+  XLSX.utils.book_append_sheet(workbook, sheet, name);
+}
+
+function getColumnWidths(rows) {
+  const widths = [];
+  rows.forEach((row) => {
+    row.forEach((cell, index) => {
+      const length = String(cell ?? "").length;
+      widths[index] = Math.max(widths[index] || 10, Math.min(Math.max(length + 2, 10), 34));
     });
+  });
+  return widths.map((width) => ({ wch: width }));
+}
 
-  const csv = rows.map((row) => row.map(csvCell).join(";")).join("\n");
-  download(`raport-ksiegowosc-${range}-${date}.csv`, `\uFEFF${csv}`, "text/csv;charset=utf-8");
+function weekdayName(dateValue) {
+  return ["Poniedzialek", "Wtorek", "Sroda", "Czwartek", "Piatek", "Sobota", "Niedziela"][getWeekdayIndex(dateValue)];
+}
+
+function getWeekdayIndex(dateValue) {
+  const day = new Date(`${dateValue}T00:00:00`).getDay();
+  return day === 0 ? 6 : day - 1;
+}
+
+function round2(value) {
+  return Math.round(Number(value || 0) * 100) / 100;
 }
 
 function plNum(value) {
@@ -1302,22 +1392,28 @@ async function syncRemote() {
     showView("settings");
     return;
   }
-  await loadRemote();
-  await saveRemote();
+  const loaded = await loadRemote();
+  if (loaded) await saveRemote();
 }
 
-async function loadRemote() {
+async function loadRemote(options = {}) {
+  const { silent = false, render = true } = options;
   const apiUrl = getApiUrl();
-  if (!apiUrl) { showToast("Brak linku API"); return; }
+  if (!apiUrl) {
+    if (!silent) showToast("Brak linku API");
+    return false;
+  }
   try {
     const data = await jsonp(apiUrl);
     if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidlowe dane");
     state = normalizeState(data);
     saveState();
-    renderAll();
-    showToast("Pobrano dane z arkusza");
+    if (render) renderAll();
+    if (!silent) showToast("Pobrano dane z arkusza");
+    return true;
   } catch {
-    showToast("Nie udalo sie pobrac danych");
+    if (!silent) showToast("Nie udalo sie pobrac danych");
+    return false;
   }
 }
 
