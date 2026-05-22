@@ -1311,6 +1311,10 @@ function normalizeDateCell(value) {
   }
   const text = cleanCell(value);
   if (!text) return "";
+  if (/^\d{4}-\d{1,2}-\d{1,2}T/.test(text)) {
+    const date = new Date(text);
+    if (!Number.isNaN(date.getTime())) return toDateInputValue(date);
+  }
   if (/^\d+([,.]\d+)?$/.test(text)) {
     const date = excelSerialToDate(Number(text.replace(",", ".")));
     if (date) return toDateInputValue(date);
@@ -1335,6 +1339,12 @@ function normalizeTimeCell(value) {
   }
   const text = cleanCell(value).replace(".", ":");
   if (!text) return "";
+  if (/^\d{4}-\d{1,2}-\d{1,2}T/.test(text)) {
+    const date = new Date(text);
+    if (!Number.isNaN(date.getTime())) {
+      return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+    }
+  }
   if (/^0?[,.]\d+$/.test(text)) {
     return fractionDayToTime(Number(text.replace(",", ".")));
   }
@@ -1512,8 +1522,35 @@ function loadState() {
 function normalizeState(data) {
   return {
     employees: Array.isArray(data.employees) ? data.employees : [],
-    shifts: Array.isArray(data.shifts) ? data.shifts : [],
-    schedules: Array.isArray(data.schedules) ? data.schedules : []
+    shifts: Array.isArray(data.shifts) ? data.shifts.map(normalizeShiftRecord).filter(Boolean) : [],
+    schedules: Array.isArray(data.schedules) ? data.schedules.map(normalizeScheduleRecord).filter(Boolean) : []
+  };
+}
+
+function normalizeShiftRecord(shift) {
+  if (!shift || typeof shift !== "object") return null;
+  return {
+    ...shift,
+    id: shift.id || crypto.randomUUID(),
+    date: normalizeDateCell(shift.date) || shift.date || "",
+    start: normalizeTimeCell(shift.start) || shift.start || "",
+    end: normalizeTimeCell(shift.end) || shift.end || "",
+    breakMinutes: Number(shift.breakMinutes || 0),
+    type: shift.type || "regular",
+    multiplier: Number(shift.multiplier || 1),
+    note: shift.note || ""
+  };
+}
+
+function normalizeScheduleRecord(schedule) {
+  if (!schedule || typeof schedule !== "object") return null;
+  return {
+    ...schedule,
+    id: schedule.id || crypto.randomUUID(),
+    date: normalizeDateCell(schedule.date) || schedule.date || "",
+    start: normalizeTimeCell(schedule.start) || schedule.start || "",
+    end: schedule.end ? normalizeTimeCell(schedule.end) || schedule.end : "",
+    note: schedule.note || ""
   };
 }
 
