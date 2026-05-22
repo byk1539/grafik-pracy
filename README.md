@@ -1,4 +1,4 @@
-# Grafik Prosty
+# Grafik Kino Gornik
 
 Statyczna aplikacja do wpisywania godzin pracy, liczenia godzin, podsumowań dla szefa i analizy kosztów dla managera.
 
@@ -26,7 +26,7 @@ Role są wybierane przez parametr w linku:
 - koszt wynagrodzen widoczny w trybie managera i wlasciciela
 - analiza norm, nadgodzin i kosztów
 - mini wykres godzin i kosztow dzien po dniu
-- raport Excel dla dnia, tygodnia albo miesiaca z arkuszami: podsumowanie, harmonogram oraz dni i wykres
+- raport Excel dla dnia, tygodnia albo miesiaca z arkuszami: podsumowanie, restauracja oraz kino
 - eksport JSON, import JSON i eksport CSV
 - import godzin bezposrednio z plikow `.xlsx`, `.xls` albo `.csv`; aplikacja sama szuka arkusza z kolumnami `Pracownik`, `Data`, `Start`, `Koniec`, opcjonalnie `Stawka` i `Notatka`
 - dane zapisywane lokalnie w przeglądarce

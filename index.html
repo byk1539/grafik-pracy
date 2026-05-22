@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Grafik Prosty</title>
+    <title>Grafik Kino G&oacute;rnik</title>
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body>
@@ -12,13 +12,17 @@
         <div class="brand">
           <div class="brand-mark">G</div>
           <div>
-            <strong>Grafik Prosty</strong>
+            <strong>Grafik Kino G&oacute;rnik</strong>
             <span id="roleLabel">Tryb managera</span>
           </div>
         </div>
 
         <nav class="nav" aria-label="Główna nawigacja">
-          <button class="nav-item active" data-view="entry" data-roles="input,manager">
+          <button class="nav-item active" data-view="today" data-roles="manager,owner">
+            <span class="icon">D</span>
+            Dzisiaj
+          </button>
+          <button class="nav-item" data-view="entry" data-roles="input,manager">
             <span class="icon">+</span>
             Wpisy godzin
           </button>
@@ -75,6 +79,79 @@
           </div>
         </header>
 
+        <!-- DZISIAJ -->
+        <section id="today" class="view">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Operacje dzienne</p>
+                <h2 id="todayDateLabel">Dzisiaj</h2>
+              </div>
+              <button id="todayEmailBtn" class="ghost-button" type="button">Mail z podsumowaniem</button>
+            </div>
+            <div class="metric-grid">
+              <article class="metric">
+                <span>Zaplanowane osoby</span>
+                <strong id="todayPlannedCount">0</strong>
+              </article>
+              <article class="metric">
+                <span>Wpisane zmiany</span>
+                <strong id="todayActualCount">0</strong>
+              </article>
+              <article class="metric">
+                <span>Godziny dzisiaj</span>
+                <strong id="todayTotalHours">0 h</strong>
+              </article>
+              <article class="metric finance-visible">
+                <span>Koszt dzisiaj</span>
+                <strong id="todayTotalPayroll">0 zl</strong>
+              </article>
+            </div>
+          </div>
+
+          <div class="today-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Restauracja i kino</p>
+                  <h2>Podsumowanie dzialow</h2>
+                </div>
+              </div>
+              <div id="todayDepartmentSummary" class="today-list"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Kontrola</p>
+                  <h2>Na co zwrocic uwage</h2>
+                </div>
+              </div>
+              <div id="todayAlerts" class="today-list"></div>
+            </div>
+          </div>
+
+          <div class="split-layout">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Grafik</p>
+                  <h2>Zaplanowani dzisiaj</h2>
+                </div>
+              </div>
+              <div id="todayPlannedList" class="today-list"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <p class="eyebrow">Rzeczywiste wpisy</p>
+                  <h2>Wpisane godziny dzisiaj</h2>
+                </div>
+              </div>
+              <div id="todayActualList" class="today-list"></div>
+            </div>
+          </div>
+        </section>
+
         <!-- WPISY GODZIN -->
         <section id="entry" class="view active">
           <div class="split-layout">
@@ -85,10 +162,18 @@
                   <h2>Dodaj zmianę</h2>
                 </div>
               </div>
+              <div id="shiftDepartmentTabs" class="department-tabs" aria-label="Dzial"></div>
               <label>
                 Pracownik
                 <select id="shiftEmployee" required></select>
               </label>
+              <div class="quick-add-employee">
+                <label>
+                  Brak pracownika na liscie?
+                  <input id="quickEmployeeName" type="text" placeholder="Imie i nazwisko" />
+                </label>
+                <button id="quickAddEmployeeBtn" class="ghost-button" type="button">Dodaj pracownika</button>
+              </div>
               <div class="form-grid">
                 <label>Data <input id="shiftDate" type="date" required /></label>
                 <label>Start <input id="shiftStart" type="time" value="08:00" required /></label>
@@ -267,7 +352,10 @@
               </label>
               <label>
                 Stanowisko / dział
-                <input id="employeePosition" type="text" placeholder="np. kuchnia, sala, bar" />
+                <select id="employeePosition">
+                  <option value="Restauracja">Restauracja</option>
+                  <option value="Kino">Kino</option>
+                </select>
               </label>
               <div class="form-grid">
                 <label>Stawka godzinowa <input id="employeeRate" type="number" min="0" step="0.01" value="0" /></label>
