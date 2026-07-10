@@ -170,8 +170,9 @@ function bindEvents() {
     const selectedEmployeeId = els.shiftEmployee.value;
     const isMassEntry = Boolean(els.massEntryMode?.checked);
     const nextDate = isMassEntry ? addDays(els.shiftDate.value, 1) : els.shiftDate.value;
+    const editId = els.shiftEditId.value;
     const shift = {
-      id: crypto.randomUUID(),
+      id: editId || crypto.randomUUID(),
       employeeId: selectedEmployeeId,
       date: els.shiftDate.value,
       start: els.shiftStart.value,
@@ -181,14 +182,17 @@ function bindEvents() {
       multiplier: 1,
       note: els.shiftNote.value.trim()
     };
-    state.shifts.push(shift);
+    const index = state.shifts.findIndex((item) => item.id === editId);
+    if (index >= 0) state.shifts[index] = shift;
+    else state.shifts.push(shift);
     saveState();
     els.periodMonth.value = shift.date.slice(0, 7);
     els.shiftNote.value = "";
+    if (editId) resetShiftForm();
     renderAll();
     els.shiftEmployee.value = selectedEmployeeId;
-    if (isMassEntry) els.shiftDate.value = nextDate;
-    showToast("Zmiana zapisana");
+    if (isMassEntry && !editId) els.shiftDate.value = nextDate;
+    showToast(editId ? "Wpis zaktualizowany" : "Zmiana zapisana");
     autoSaveRemote();
   });
 
@@ -248,6 +252,7 @@ function bindEvents() {
   els.settingsForm.addEventListener("submit", saveSettings);
   els.loadRemoteBtn.addEventListener("click", loadRemote);
   els.saveRemoteBtn.addEventListener("click", saveRemote);
+  els.cancelShiftEditBtn.addEventListener("click", resetShiftForm);
 
   document.querySelectorAll(".copy-link").forEach((button) => {
     button.addEventListener("click", async () => {
@@ -553,6 +558,7 @@ function renderShiftList() {
             <div class="meta">${formatDate(shift.date)} | ${shift.start}-${shift.end} | ${hours.toFixed(1)} h</div>
             </div>
             <div class="row-actions">
+              <button class="small-button" type="button" title="Edytuj" onclick="editShift('${shift.id}')">Edytuj</button>
               <button class="small-button danger" type="button" title="Usun" onclick="deleteShift('${shift.id}')">Usun</button>
             </div>
           </div>
@@ -1162,6 +1168,35 @@ function deleteShift(id) {
   renderAll();
   showToast("Zmiana usunieta");
   autoSaveRemote();
+}
+
+function editShift(id) {
+  const shift = state.shifts.find((item) => item.id === id);
+  if (!shift) return;
+  const employee = findEmployee(shift.employeeId);
+  if (employee) activeDepartment = employeeDepartment(employee);
+
+  els.shiftEditId.value = shift.id;
+  els.shiftDate.value = shift.date;
+  els.shiftStart.value = shift.start;
+  els.shiftEnd.value = shift.end;
+  els.shiftNote.value = shift.note || "";
+  els.massEntryMode.checked = false;
+  renderDepartmentTabs();
+  renderEmployeeOptions();
+  els.shiftEmployee.value = shift.employeeId;
+  els.shiftFormTitle.textContent = "Edytuj wpis godzin";
+  els.shiftSubmitBtn.textContent = "Zapisz zmiany";
+  els.cancelShiftEditBtn.classList.remove("is-hidden");
+  showView("entry");
+  els.shiftForm.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function resetShiftForm() {
+  els.shiftEditId.value = "";
+  els.shiftFormTitle.textContent = "Dodaj wpis godzin";
+  els.shiftSubmitBtn.textContent = "Zapisz zmianę";
+  els.cancelShiftEditBtn.classList.add("is-hidden");
 }
 
 function deleteSchedule(id) {
@@ -2008,6 +2043,7 @@ function escapeHtml(value) {
 
 window.editEmployee = editEmployee;
 window.deleteEmployee = deleteEmployee;
+window.editShift = editShift;
 window.deleteShift = deleteShift;
 window.deleteSchedule = deleteSchedule;
 window.toggleDayDetails = toggleDayDetails;
