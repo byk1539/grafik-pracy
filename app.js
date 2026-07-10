@@ -71,6 +71,7 @@ const els = {
   shiftNote: document.querySelector("#shiftNote"),
   shiftSubmitBtn: document.querySelector("#shiftSubmitBtn"),
   cancelShiftEditBtn: document.querySelector("#cancelShiftEditBtn"),
+  shiftEmployeeFilter: document.querySelector("#shiftEmployeeFilter"),
   shiftList: document.querySelector("#shiftList"),
   scheduleForm: document.querySelector("#scheduleForm"),
   scheduleEmployee: document.querySelector("#scheduleEmployee"),
@@ -160,6 +161,7 @@ function bindEvents() {
   els.analysisSort.addEventListener("change", renderAnalysis);
   els.quickAddEmployeeBtn?.addEventListener("click", quickAddEmployee);
   els.todayEmailBtn?.addEventListener("click", openTodayEmail);
+  els.shiftEmployeeFilter?.addEventListener("change", renderShiftList);
 
   els.shiftForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -305,6 +307,7 @@ function renderAll() {
   renderToday();
   renderDepartmentTabs();
   renderEmployeeOptions();
+  renderShiftFilterOptions();
   renderScheduleEmployeeOptions();
   renderShiftList();
   renderSchedule();
@@ -540,13 +543,24 @@ function buildTodayEmailBody(data) {
 }
 
 function renderShiftList() {
-  const shifts = getPeriodShifts().sort((a, b) => `${b.date}${b.start}`.localeCompare(`${a.date}${a.start}`));
+  const employeeFilter = els.shiftEmployeeFilter?.value || "";
+  const shifts = getPeriodShifts()
+    .filter((shift) => !employeeFilter || shift.employeeId === employeeFilter)
+    .sort((a, b) => `${b.date}${b.start}`.localeCompare(`${a.date}${a.start}`));
   if (!shifts.length) {
-    els.shiftList.innerHTML = `<p class="meta">Brak wpisow w tym miesiacu.</p>`;
+    els.shiftList.innerHTML = employeeFilter
+      ? `<p class="meta">Ten pracownik nie ma wpisanych dni pracy w tym miesiacu.</p>`
+      : `<p class="meta">Brak wpisow w tym miesiacu.</p>`;
     return;
   }
 
-  els.shiftList.innerHTML = shifts
+  const daysCount = new Set(shifts.map((shift) => shift.date)).size;
+  const totalHours = shifts.reduce((sum, shift) => sum + calculateHours(shift), 0);
+  const summary = employeeFilter
+    ? `<div class="list-summary"><strong>${daysCount} dni pracy</strong><span>${shifts.length} wpisow | ${round2(totalHours)} h</span></div>`
+    : "";
+
+  els.shiftList.innerHTML = summary + shifts
     .map((shift) => {
       const employee = findEmployee(shift.employeeId);
       const hours = calculateHours(shift);
@@ -567,6 +581,21 @@ function renderShiftList() {
       `;
     })
     .join("");
+}
+
+function renderShiftFilterOptions() {
+  if (!els.shiftEmployeeFilter) return;
+  const selected = els.shiftEmployeeFilter.value;
+  els.shiftEmployeeFilter.innerHTML = [
+    `<option value="">Wszyscy pracownicy</option>`,
+    ...state.employees
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, "pl"))
+      .map((employee) => `<option value="${employee.id}">${escapeHtml(employee.name)}</option>`)
+  ].join("");
+  if (state.employees.some((employee) => employee.id === selected)) {
+    els.shiftEmployeeFilter.value = selected;
+  }
 }
 
 function renderEmployees() {
