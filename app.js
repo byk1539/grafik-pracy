@@ -62,6 +62,7 @@ const els = {
   shiftEmployee: document.querySelector("#shiftEmployee"),
   quickEmployeeName: document.querySelector("#quickEmployeeName"),
   quickAddEmployeeBtn: document.querySelector("#quickAddEmployeeBtn"),
+  massEntryMode: document.querySelector("#massEntryMode"),
   shiftDate: document.querySelector("#shiftDate"),
   shiftStart: document.querySelector("#shiftStart"),
   shiftEnd: document.querySelector("#shiftEnd"),
@@ -162,9 +163,12 @@ function bindEvents() {
       showToast("Najpierw wybierz albo dodaj pracownika");
       return;
     }
+    const selectedEmployeeId = els.shiftEmployee.value;
+    const isMassEntry = els.massEntryMode.checked;
+    const nextDate = isMassEntry ? addDays(els.shiftDate.value, 1) : els.shiftDate.value;
     const shift = {
       id: crypto.randomUUID(),
-      employeeId: els.shiftEmployee.value,
+      employeeId: selectedEmployeeId,
       date: els.shiftDate.value,
       start: els.shiftStart.value,
       end: els.shiftEnd.value,
@@ -177,6 +181,8 @@ function bindEvents() {
     saveState();
     els.shiftNote.value = "";
     renderAll();
+    els.shiftEmployee.value = selectedEmployeeId;
+    if (isMassEntry) els.shiftDate.value = nextDate;
     showToast("Zmiana zapisana");
     autoSaveRemote();
   });
@@ -307,15 +313,18 @@ function renderScheduleEmployeeOptions() {
 }
 
 function renderEmployeeOptions() {
+  const selected = els.shiftEmployee.value;
   const employees = state.employees
     .slice()
     .filter((employee) => employeeDepartment(employee) === activeDepartment)
-    .sort((a, b) => a.name.localeCompare(b.name, "pl"))
+    .sort((a, b) => a.name.localeCompare(b.name, "pl"));
   els.shiftEmployee.innerHTML = employees
     .map((employee) => `<option value="${employee.id}">${escapeHtml(employee.name)}</option>`)
     .join("");
   if (!employees.length) {
     els.shiftEmployee.innerHTML = `<option value="">Dodaj pierwszego pracownika</option>`;
+  } else if (employees.some((employee) => employee.id === selected)) {
+    els.shiftEmployee.value = selected;
   }
 }
 
@@ -1883,6 +1892,12 @@ function toDateInputValue(date) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${year}-${month}-${day}`;
+}
+
+function addDays(dateValue, days) {
+  const date = new Date(`${dateValue}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return toDateInputValue(date);
 }
 
 function rangeLabel(range) {

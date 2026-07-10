@@ -241,6 +241,28 @@ button { cursor: pointer; }
   align-items: end;
 }
 
+.inline-check {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border: 1px solid var(--line);
+  background: #fffdf9;
+  border-radius: 8px;
+  padding: 10px 11px;
+  color: var(--ink);
+}
+
+.inline-check input {
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--accent);
+}
+
+.compact-note {
+  margin: -6px 0 0;
+  font-size: 0.78rem;
+}
+
 .today-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
