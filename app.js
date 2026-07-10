@@ -58,6 +58,8 @@ const els = {
   todayPlannedList: document.querySelector("#todayPlannedList"),
   todayActualList: document.querySelector("#todayActualList"),
   shiftForm: document.querySelector("#shiftForm"),
+  shiftFormTitle: document.querySelector("#shiftFormTitle"),
+  shiftEditId: document.querySelector("#shiftEditId"),
   shiftDepartmentTabs: document.querySelector("#shiftDepartmentTabs"),
   shiftEmployee: document.querySelector("#shiftEmployee"),
   quickEmployeeName: document.querySelector("#quickEmployeeName"),
@@ -67,6 +69,8 @@ const els = {
   shiftStart: document.querySelector("#shiftStart"),
   shiftEnd: document.querySelector("#shiftEnd"),
   shiftNote: document.querySelector("#shiftNote"),
+  shiftSubmitBtn: document.querySelector("#shiftSubmitBtn"),
+  cancelShiftEditBtn: document.querySelector("#cancelShiftEditBtn"),
   shiftList: document.querySelector("#shiftList"),
   scheduleForm: document.querySelector("#scheduleForm"),
   scheduleEmployee: document.querySelector("#scheduleEmployee"),
@@ -154,8 +158,8 @@ function bindEvents() {
   els.dashboardQuickRange.addEventListener("change", applyDashboardQuickRange);
   els.dashboardSearch.addEventListener("input", renderDashboard);
   els.analysisSort.addEventListener("change", renderAnalysis);
-  els.quickAddEmployeeBtn.addEventListener("click", quickAddEmployee);
-  els.todayEmailBtn.addEventListener("click", openTodayEmail);
+  els.quickAddEmployeeBtn?.addEventListener("click", quickAddEmployee);
+  els.todayEmailBtn?.addEventListener("click", openTodayEmail);
 
   els.shiftForm.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -164,7 +168,7 @@ function bindEvents() {
       return;
     }
     const selectedEmployeeId = els.shiftEmployee.value;
-    const isMassEntry = els.massEntryMode.checked;
+    const isMassEntry = Boolean(els.massEntryMode?.checked);
     const nextDate = isMassEntry ? addDays(els.shiftDate.value, 1) : els.shiftDate.value;
     const shift = {
       id: crypto.randomUUID(),
@@ -179,6 +183,7 @@ function bindEvents() {
     };
     state.shifts.push(shift);
     saveState();
+    els.periodMonth.value = shift.date.slice(0, 7);
     els.shiftNote.value = "";
     renderAll();
     els.shiftEmployee.value = selectedEmployeeId;
@@ -224,7 +229,7 @@ function bindEvents() {
     autoSaveRemote();
   });
 
-  els.shiftDepartmentTabs.addEventListener("click", (event) => {
+  els.shiftDepartmentTabs?.addEventListener("click", (event) => {
     const button = event.target.closest("[data-department]");
     if (!button) return;
     activeDepartment = button.dataset.department;
@@ -329,6 +334,7 @@ function renderEmployeeOptions() {
 }
 
 function renderDepartmentTabs() {
+  if (!els.shiftDepartmentTabs) return;
   els.shiftDepartmentTabs.innerHTML = DEPARTMENTS
     .map((department) => {
       const count = state.employees.filter((employee) => employeeDepartment(employee) === department).length;
@@ -372,6 +378,7 @@ function quickAddEmployee() {
 }
 
 function renderToday() {
+  if (!els.todayDateLabel) return;
   const data = getTodayData();
   els.todayDateLabel.textContent = `Dzisiaj - ${formatDate(data.date)}`;
   els.todayPlannedCount.textContent = String(data.planned.length);
@@ -1736,16 +1743,55 @@ async function saveRemote() {
   const apiUrl = getApiUrl();
   if (!apiUrl) { showToast("Brak linku API"); return; }
   try {
-    await fetch(apiUrl, {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(state)
-    });
-    showToast("Wyslano do arkusza");
+    await postToGoogleScript(apiUrl, state);
+    showToast("Wyslano do arkusza. Sprawdz DATA/B2");
   } catch {
     showToast("Nie udalo sie zapisac w arkuszu");
   }
+}
+
+function postToGoogleScript(url, payload) {
+  return new Promise((resolve, reject) => {
+    const iframeName = `googleSaveFrame${Date.now()}`;
+    const iframe = document.createElement("iframe");
+    iframe.name = iframeName;
+    iframe.style.display = "none";
+
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = url;
+    form.target = iframeName;
+    form.style.display = "none";
+
+    const input = document.createElement("input");
+    input.type = "hidden";
+    input.name = "payload";
+    input.value = JSON.stringify(payload);
+    form.appendChild(input);
+
+    const cleanup = () => {
+      form.remove();
+      iframe.remove();
+    };
+
+    iframe.addEventListener("load", () => {
+      cleanup();
+      resolve(true);
+    }, { once: true });
+
+    iframe.addEventListener("error", () => {
+      cleanup();
+      reject(new Error("Google Script iframe error"));
+    }, { once: true });
+
+    document.body.appendChild(iframe);
+    document.body.appendChild(form);
+    form.submit();
+    setTimeout(() => {
+      cleanup();
+      resolve(true);
+    }, 4000);
+  });
 }
 
 function autoSaveRemote() {

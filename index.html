@@ -159,9 +159,10 @@
               <div class="panel-header">
                 <div>
                   <p class="eyebrow">Moduł dla osoby wpisującej godziny</p>
-                  <h2>Dodaj zmianę</h2>
+                  <h2 id="shiftFormTitle">Dodaj zmianę</h2>
                 </div>
               </div>
+              <input id="shiftEditId" type="hidden" />
               <div id="shiftDepartmentTabs" class="department-tabs" aria-label="Dzial"></div>
               <label>
                 Pracownik
@@ -188,7 +189,10 @@
                 Notatka
                 <textarea id="shiftNote" rows="3" placeholder="np. zastępstwo, praca w nocy, uwagi do grafiku"></textarea>
               </label>
-              <button class="primary-button" type="submit">Zapisz zmianę</button>
+              <div class="form-actions">
+                <button id="shiftSubmitBtn" class="primary-button" type="submit">Zapisz zmianę</button>
+                <button id="cancelShiftEditBtn" class="ghost-button is-hidden" type="button">Anuluj edycję</button>
+              </div>
             </form>
 
             <div class="panel">
