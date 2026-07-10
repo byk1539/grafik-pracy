@@ -202,6 +202,12 @@
                   <h2>Zmiany w wybranym miesiącu</h2>
                 </div>
               </div>
+              <div class="list-filters">
+                <label>
+                  Pokaz pracownika
+                  <select id="shiftEmployeeFilter"></select>
+                </label>
+              </div>
               <div id="shiftList" class="shift-list"></div>
             </div>
           </div>
@@ -340,6 +346,7 @@
               </label>
               <label>Data raportu <input id="reportDate" type="date" /></label>
               <button id="reportCsvBtn" class="primary-button" type="button">Pobierz raport Excel</button>
+              <button id="analysisReportBtn" class="ghost-button" type="button">Pobierz analizÄ™ Excel</button>
             </div>
           </div>
         </section>

@@ -109,6 +109,7 @@ const els = {
   exportJsonBtn: document.querySelector("#exportJsonBtn"),
   exportCsvBtn: document.querySelector("#exportCsvBtn"),
   reportCsvBtn: document.querySelector("#reportCsvBtn"),
+  analysisReportBtn: document.querySelector("#analysisReportBtn"),
   reportRange: document.querySelector("#reportRange"),
   reportDate: document.querySelector("#reportDate"),
   syncBtn: document.querySelector("#syncBtn"),
@@ -247,6 +248,7 @@ function bindEvents() {
   els.exportJsonBtn.addEventListener("click", exportJson);
   els.exportCsvBtn.addEventListener("click", exportCsv);
   els.reportCsvBtn.addEventListener("click", exportAccountingReport);
+  els.analysisReportBtn?.addEventListener("click", exportAnalysisReport);
   els.printScheduleBtn.addEventListener("click", printSchedule);
   els.syncBtn.addEventListener("click", syncRemote);
   els.importJsonInput.addEventListener("change", importJson);
@@ -1397,6 +1399,280 @@ function buildDepartmentReportRows(department, shifts) {
       });
     });
   return rows;
+}
+
+function exportAnalysisReport() {
+  if (!window.XLSX) {
+    showToast("Brak biblioteki Excel. Sprawdz polaczenie z internetem.");
+    return;
+  }
+
+  const context = getReportContext();
+  const shifts = context.shifts;
+  if (!shifts.length) {
+    showToast("Brak danych do raportu analitycznego");
+    return;
+  }
+
+  const workbook = XLSX.utils.book_new();
+  appendReportSheet(workbook, "Podsumowanie", buildAnalysisSummaryRows(context));
+  appendReportSheet(workbook, "Tygodnie", buildWeeklyAnalysisRows(context));
+  appendReportSheet(workbook, "Dni tygodnia", buildWeekdayAnalysisRows(context));
+  appendReportSheet(workbook, "Pracownicy", buildEmployeeAnalysisRows(context));
+  appendReportSheet(workbook, "Koszt dni", buildEmployeeWeekdayCostRows(context));
+  appendReportSheet(workbook, "Wnioski", buildInsightRows(context));
+
+  XLSX.writeFile(workbook, `raport-analiza-${context.range}-${context.date}.xlsx`);
+  showToast("Raport analityczny Excel wygenerowany");
+}
+
+function buildAnalysisSummaryRows(context) {
+  const shifts = context.shifts;
+  const dailyRows = getDailySummaries(shifts).sort((a, b) => a.date.localeCompare(b.date));
+  const totalHours = shifts.reduce((sum, shift) => sum + calculatePaidHours(shift), 0);
+  const totalCost = shifts.reduce((sum, shift) => {
+    const employee = findEmployee(shift.employeeId);
+    return sum + calculatePaidHours(shift) * Number(employee?.rate || 0);
+  }, 0);
+  const daysWithWork = dailyRows.filter((day) => day.hours > 0).length;
+  const activeEmployees = new Set(shifts.map((shift) => shift.employeeId)).size;
+  const averageDailyHours = daysWithWork ? totalHours / daysWithWork : 0;
+  const averageDailyCost = daysWithWork ? totalCost / daysWithWork : 0;
+  const averageEmployeeHours = activeEmployees ? totalHours / activeEmployees : 0;
+  const averageEmployeeCost = activeEmployees ? totalCost / activeEmployees : 0;
+
+  return [
+    ["Raport analityczny"],
+    ["Okres", `${formatDate(context.start)} - ${formatDate(context.end)}`],
+    ["Zakres", rangeLabel(context.range)],
+    ["Wygenerowano", new Date().toLocaleString("pl-PL")],
+    [],
+    ["Metryka", "Wartosc"],
+    ["Lacznie godzin", round2(totalHours)],
+    ["Laczny koszt pracownikow", round2(totalCost)],
+    ["Dni z praca", daysWithWork],
+    ["Aktywni pracownicy", activeEmployees],
+    ["Srednio godzin na dzien pracy", round2(averageDailyHours)],
+    ["Sredni koszt dnia pracy", round2(averageDailyCost)],
+    ["Srednio godzin na pracownika", round2(averageEmployeeHours)],
+    ["Sredni koszt na pracownika", round2(averageEmployeeCost)]
+  ];
+}
+
+function buildWeeklyAnalysisRows(context) {
+  const weeks = groupShiftsByPeriodWeek(context);
+  const rows = [
+    ["Tydzien", "Daty", "Godziny", "Srednio godzin / dzien pracy", "Koszt pracownikow", "Sredni koszt / dzien pracy", "Aktywni pracownicy", "Dni z praca"]
+  ];
+
+  weeks.forEach((week) => {
+    rows.push([
+      `Tydzien ${week.index}`,
+      `${formatDate(week.start)} - ${formatDate(week.end)}`,
+      round2(week.hours),
+      round2(week.daysWithWork ? week.hours / week.daysWithWork : 0),
+      round2(week.cost),
+      round2(week.daysWithWork ? week.cost / week.daysWithWork : 0),
+      week.employeeIds.size,
+      week.daysWithWork
+    ]);
+  });
+
+  return rows;
+}
+
+function buildWeekdayAnalysisRows(context) {
+  const stats = getWeekdayStats(context.shifts);
+  return [
+    ["Dzien tygodnia", "Dni z praca", "Godziny", "Srednio godzin", "Koszt pracownikow", "Sredni koszt dnia", "Srednia liczba pracownikow"],
+    ...stats.map((item) => [
+      item.name,
+      item.daysWithWork,
+      round2(item.hours),
+      round2(item.daysWithWork ? item.hours / item.daysWithWork : 0),
+      round2(item.cost),
+      round2(item.daysWithWork ? item.cost / item.daysWithWork : 0),
+      round2(item.daysWithWork ? item.employeeDayTotal / item.daysWithWork : 0)
+    ])
+  ];
+}
+
+function buildEmployeeAnalysisRows(context) {
+  const weekCount = groupShiftsByPeriodWeek(context).length;
+  const weekHeaders = Array.from({ length: Math.max(weekCount, 4) }, (_, index) => `Tydz ${index + 1} godz.`);
+  const rows = [
+    ["Pracownik", "Dzial", "Godziny razem", "Koszt razem", "Srednio godzin / tydzien", "Sredni koszt / tydzien", ...weekHeaders]
+  ];
+
+  state.employees
+    .map((employee) => {
+      const employeeShifts = context.shifts.filter((shift) => shift.employeeId === employee.id);
+      const weeklyHours = Array.from({ length: weekHeaders.length }, () => 0);
+      employeeShifts.forEach((shift) => {
+        const weekIndex = getPeriodWeekIndex(shift.date, context.start) - 1;
+        weeklyHours[weekIndex] += calculatePaidHours(shift);
+      });
+      const hours = weeklyHours.reduce((sum, value) => sum + value, 0);
+      const cost = hours * Number(employee.rate || 0);
+      return { employee, hours, cost, weeklyHours };
+    })
+    .filter((item) => item.hours > 0)
+    .sort((a, b) => b.hours - a.hours)
+    .forEach((item) => {
+      rows.push([
+        item.employee.name,
+        employeeDepartment(item.employee),
+        round2(item.hours),
+        round2(item.cost),
+        round2(item.hours / Math.max(weekCount, 1)),
+        round2(item.cost / Math.max(weekCount, 1)),
+        ...item.weeklyHours.map(round2)
+      ]);
+    });
+
+  return rows;
+}
+
+function buildEmployeeWeekdayCostRows(context) {
+  const weekdayNames = ["Pon", "Wt", "Sr", "Czw", "Pt", "Sob", "Nd"];
+  const rows = [
+    [
+      "Pracownik",
+      "Dzial",
+      "Stawka",
+      ...weekdayNames.flatMap((day) => [`${day} sr. godz.`, `${day} sr. koszt`])
+    ]
+  ];
+
+  state.employees
+    .slice()
+    .sort((a, b) => a.name.localeCompare(b.name, "pl"))
+    .forEach((employee) => {
+      const employeeShifts = context.shifts.filter((shift) => shift.employeeId === employee.id);
+      if (!employeeShifts.length) return;
+      const values = [];
+      weekdayNames.forEach((_, weekdayIndex) => {
+        const dayShifts = employeeShifts.filter((shift) => getWeekdayIndex(shift.date) === weekdayIndex);
+        const dayDates = new Set(dayShifts.map((shift) => shift.date)).size;
+        const hours = dayShifts.reduce((sum, shift) => sum + calculatePaidHours(shift), 0);
+        const cost = hours * Number(employee.rate || 0);
+        values.push(round2(dayDates ? hours / dayDates : 0), round2(dayDates ? cost / dayDates : 0));
+      });
+      rows.push([
+        employee.name,
+        employeeDepartment(employee),
+        round2(Number(employee.rate || 0)),
+        ...values
+      ]);
+    });
+
+  return rows;
+}
+
+function buildInsightRows(context) {
+  const weeks = groupShiftsByPeriodWeek(context);
+  const weekdays = getWeekdayStats(context.shifts);
+  const employeeRows = state.employees
+    .map((employee) => {
+      const employeeShifts = context.shifts.filter((shift) => shift.employeeId === employee.id);
+      const hours = employeeShifts.reduce((sum, shift) => sum + calculatePaidHours(shift), 0);
+      return { employee, hours, cost: hours * Number(employee.rate || 0) };
+    })
+    .filter((item) => item.hours > 0);
+
+  const busiestWeek = weeks.reduce((best, week) => (!best || week.hours > best.hours ? week : best), null);
+  const highestCostWeekday = weekdays.reduce((best, day) => (!best || day.cost > best.cost ? day : best), null);
+  const busiestWeekday = weekdays.reduce((best, day) => (!best || day.hours > best.hours ? day : best), null);
+  const topEmployee = employeeRows.reduce((best, item) => (!best || item.hours > best.hours ? item : best), null);
+  const topCostEmployee = employeeRows.reduce((best, item) => (!best || item.cost > best.cost ? item : best), null);
+  const weekend = weekdays[5].hours + weekdays[6].hours;
+  const totalHours = weekdays.reduce((sum, day) => sum + day.hours, 0);
+
+  return [
+    ["Wnioski"],
+    ["Najbardziej obciazony tydzien", busiestWeek ? `Tydzien ${busiestWeek.index}: ${round2(busiestWeek.hours)} h, koszt ${round2(busiestWeek.cost)} zl` : ""],
+    ["Dzien tygodnia z najwieksza liczba godzin", busiestWeekday ? `${busiestWeekday.name}: ${round2(busiestWeekday.hours)} h` : ""],
+    ["Dzien tygodnia z najwyzszym kosztem", highestCostWeekday ? `${highestCostWeekday.name}: ${round2(highestCostWeekday.cost)} zl` : ""],
+    ["Pracownik z najwieksza liczba godzin", topEmployee ? `${topEmployee.employee.name}: ${round2(topEmployee.hours)} h` : ""],
+    ["Pracownik z najwyzszym kosztem", topCostEmployee ? `${topCostEmployee.employee.name}: ${round2(topCostEmployee.cost)} zl` : ""],
+    ["Udzial weekendow w godzinach", totalHours ? `${round2((weekend / totalHours) * 100)}%` : "0%"],
+    [],
+    ["Sugestie do sprawdzenia"],
+    ["1", "Porownaj koszt dni tygodnia z przychodem z tych dni, jesli masz takie dane."],
+    ["2", "Sprawdz pracownikow z wysokim kosztem i niska liczba dni - czesto sa to drozsze, krotkie zmiany."],
+    ["3", "Jesli jeden tydzien mocno odstaje, warto sprawdzic wydarzenia, urlopy albo braki w grafiku."],
+    ["4", "Soboty i niedziele pokazuj osobno przy planowaniu, bo potrafia mocno zmienic sredni koszt tygodnia."]
+  ];
+}
+
+function groupShiftsByPeriodWeek(context) {
+  const weekCount = Math.max(1, getPeriodWeekIndex(context.end, context.start));
+  const weeks = Array.from({ length: weekCount }, (_, index) => {
+    const start = addDays(context.start, index * 7);
+    const end = addDays(start, 6) > context.end ? context.end : addDays(start, 6);
+    return {
+      index: index + 1,
+      start,
+      end,
+      hours: 0,
+      cost: 0,
+      employeeIds: new Set(),
+      workDates: new Set()
+    };
+  });
+
+  context.shifts.forEach((shift) => {
+    const week = weeks[getPeriodWeekIndex(shift.date, context.start) - 1];
+    if (!week) return;
+    const employee = findEmployee(shift.employeeId);
+    const hours = calculatePaidHours(shift);
+    week.hours += hours;
+    week.cost += hours * Number(employee?.rate || 0);
+    week.employeeIds.add(shift.employeeId);
+    week.workDates.add(shift.date);
+  });
+
+  return weeks.map((week) => ({
+    ...week,
+    daysWithWork: week.workDates.size
+  }));
+}
+
+function getWeekdayStats(shifts) {
+  const stats = ["Poniedzialek", "Wtorek", "Sroda", "Czwartek", "Piatek", "Sobota", "Niedziela"]
+    .map((name) => ({
+      name,
+      hours: 0,
+      cost: 0,
+      workDates: new Set(),
+      employeeDates: new Set(),
+      employeeDayTotal: 0,
+      daysWithWork: 0
+    }));
+
+  shifts.forEach((shift) => {
+    const employee = findEmployee(shift.employeeId);
+    const hours = calculatePaidHours(shift);
+    const item = stats[getWeekdayIndex(shift.date)];
+    item.hours += hours;
+    item.cost += hours * Number(employee?.rate || 0);
+    item.workDates.add(shift.date);
+    item.employeeDates.add(`${shift.date}|${shift.employeeId}`);
+  });
+
+  stats.forEach((item) => {
+    item.daysWithWork = item.workDates.size;
+    item.employeeDayTotal = item.employeeDates.size;
+  });
+
+  return stats;
+}
+
+function getPeriodWeekIndex(dateValue, startDateValue) {
+  const start = new Date(`${startDateValue}T00:00:00`);
+  const date = new Date(`${dateValue}T00:00:00`);
+  const diffDays = Math.max(0, Math.floor((date - start) / (24 * 60 * 60 * 1000)));
+  return Math.floor(diffDays / 7) + 1;
 }
 
 function getReportContext() {

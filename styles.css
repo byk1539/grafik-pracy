@@ -477,7 +477,7 @@ textarea { resize: vertical; }
 
 .report-controls {
   display: grid;
-  grid-template-columns: minmax(160px, 200px) minmax(160px, 200px) max-content;
+  grid-template-columns: minmax(150px, 190px) minmax(150px, 190px) max-content max-content;
   gap: 12px;
   align-items: end;
 }
