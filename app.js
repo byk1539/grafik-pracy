@@ -1715,8 +1715,12 @@ async function syncRemote() {
     showView("settings");
     return;
   }
-  const loaded = await loadRemote();
-  if (loaded) await saveRemote();
+  if (hasAnyData(state)) {
+    const saved = await saveRemote();
+    if (saved) await loadRemote();
+  } else {
+    await loadRemote();
+  }
 }
 
 async function loadRemote(options = {}) {
@@ -1729,6 +1733,11 @@ async function loadRemote(options = {}) {
   try {
     const data = await jsonp(apiUrl);
     if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidlowe dane");
+    if (silent && hasStoredState() && hasAnyData(state) && !hasAnyData(data)) {
+      if (render) renderAll();
+      showToast("Arkusz jest pusty - zostawiam dane z tej przegladarki");
+      return false;
+    }
     state = normalizeState(data);
     saveState();
     if (render) renderAll();
@@ -1742,26 +1751,32 @@ async function loadRemote(options = {}) {
 
 async function saveRemote() {
   const apiUrl = getApiUrl();
-  if (!apiUrl) { showToast("Brak linku API"); return; }
+  if (!apiUrl) { showToast("Brak linku API"); return false; }
   try {
     await postToGoogleScript(apiUrl, state);
-    showToast("Wyslano do arkusza. Sprawdz DATA/B2");
+    showToast("Zapisano w arkuszu");
+    return true;
   } catch {
-    showToast("Nie udalo sie zapisac w arkuszu");
+    showToast("Nie udalo sie zapisac w arkuszu - sprawdz link API");
+    return false;
   }
 }
 
-function postToGoogleScript(url, payload) {
+async function postToGoogleScript(url, payload) {
   const bodyData = new URLSearchParams();
   bodyData.append("payload", JSON.stringify(payload));
-  
-  return fetch(url, {
+
+  await fetch(url, {
     method: "POST",
     mode: "no-cors",
     body: bodyData
-  }).then(() => true).catch(() => {
-    throw new Error("Blad zapisu w tle");
   });
+  await delay(900);
+
+  const remoteData = await jsonp(url);
+  if (!statesMatch(payload, remoteData)) {
+    throw new Error("Arkusz nie potwierdzil zapisu");
+  }
 }
 
 function autoSaveRemote() {
@@ -1778,12 +1793,36 @@ function jsonp(url) {
     const callback = `grafikCallback${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const script = document.createElement("script");
     const separator = url.includes("?") ? "&" : "?";
-    script.src = `${url}${separator}callback=${callback}`;
+    script.src = `${url}${separator}callback=${callback}&_=${Date.now()}`;
     script.onerror = () => { cleanup(); reject(new Error("JSONP error")); };
     window[callback] = (data) => { cleanup(); resolve(data); };
     function cleanup() { delete window[callback]; script.remove(); }
     document.body.appendChild(script);
   });
+}
+
+function delay(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function hasAnyData(data) {
+  return Boolean(data) && (
+    (Array.isArray(data.employees) && data.employees.length > 0) ||
+    (Array.isArray(data.shifts) && data.shifts.length > 0) ||
+    (Array.isArray(data.schedules) && data.schedules.length > 0)
+  );
+}
+
+function hasStoredState() {
+  return Boolean(localStorage.getItem(STORAGE_KEY));
+}
+
+function statesMatch(left, right) {
+  try {
+    return JSON.stringify(normalizeState(left)) === JSON.stringify(normalizeState(right));
+  } catch {
+    return false;
+  }
 }
 
 function seedDemoShifts() {
