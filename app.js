@@ -36,9 +36,9 @@ const viewTitles = {
   settings: "Ustawienia"
 };
 
-const DAY_NAMES_SHORT = ["Pon", "Wt", "Ĺšr", "Czw", "Pt", "Sob", "Nd"];
-const DAY_NAMES_FULL = ["PoniedziaĹ‚ek", "Wtorek", "Ĺšroda", "Czwartek", "PiÄ…tek", "Sobota", "Niedziela"];
-const MONTH_NAMES = ["StyczeĹ„","Luty","Marzec","KwiecieĹ„","Maj","Czerwiec","Lipiec","SierpieĹ„","WrzesieĹ„","PaĹşdziernik","Listopad","GrudzieĹ„"];
+const DAY_NAMES_SHORT = ["Pon", "Wt", "Śr", "Czw", "Pt", "Sob", "Nd"];
+const DAY_NAMES_FULL = ["Poniedziałek", "Wtorek", "Środa", "Czwartek", "Piątek", "Sobota", "Niedziela"];
+const MONTH_NAMES = ["Styczeń","Luty","Marzec","Kwiecień","Maj","Czerwiec","Lipiec","Sierpień","Wrzesień","Październik","Listopad","Grudzień"];
 const DEPARTMENTS = ["Restauracja", "Kino"];
 
 const els = {
@@ -589,7 +589,7 @@ function renderEmployees() {
     .join("");
 }
 
-// â”€â”€ SCHEDULE: full calendar grid â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── SCHEDULE: full calendar grid ──────────────────────────────────────────
 
 function renderSchedule() {
   const from = els.scheduleFrom.value;
@@ -783,6 +783,7 @@ function getDatesBetween(start, end) {
   }
   return days;
 }
+
 function renderDashboard() {
   const search = els.dashboardSearch.value.toLowerCase().trim();
   const rangeShifts = getDashboardShifts();
@@ -810,7 +811,7 @@ function renderDashboard() {
 
   els.dailySummary.innerHTML = days.length
     ? days.sort((a,b) => a.date.localeCompare(b.date)).map(renderDayCard).join("")
-    : `<p class="meta">Brak wpisĂłw dla wybranego zakresu.</p>`;
+    : `<p class="meta">Brak wpisów dla wybranego zakresu.</p>`;
 
   renderFinanceChart(days);
 }
@@ -825,7 +826,7 @@ function renderDayCard(day) {
     <div class="dash-emp-row">
       <span class="dash-emp-name">${escapeHtml(item.employee.name)}</span>
       <span class="dash-emp-pos">${escapeHtml(item.employee.position || "")}</span>
-      <span class="dash-emp-time">${item.shift.start}â€“${item.shift.end}</span>
+      <span class="dash-emp-time">${item.shift.start}–${item.shift.end}</span>
       <span class="dash-emp-hours">${item.hours.toFixed(1)} h</span>
       ${canViewFinancials() ? `<span class="dash-emp-cost">${money(item.cost)}</span>` : ""}
     </div>
@@ -843,12 +844,12 @@ function renderDayCard(day) {
           ${canViewFinancials() ? `<span class="dash-badge dash-badge-green">${money(day.cost)}</span>` : ""}
           <span class="dash-badge dash-badge-gray">${day.employeesCount} os.</span>
         </div>
-        <span class="dash-day-arrow" id="arrow-${day.date}">â–¸</span>
+        <span class="dash-day-arrow" id="arrow-${day.date}">▸</span>
       </div>
       <div id="day-${day.date}" class="dash-emp-list is-hidden">
         <div class="dash-emp-list-header">
           <span>Pracownik</span>
-          <span>DziaĹ‚</span>
+          <span>Dział</span>
           <span>Godziny</span>
           <span>Przepracowane</span>
           ${canViewFinancials() ? `<span>Koszt</span>` : ""}
@@ -865,7 +866,7 @@ function toggleDayDetails(date) {
   if (!list) return;
   const wasHidden = list.classList.contains("is-hidden");
   list.classList.toggle("is-hidden");
-  if (arrow) arrow.textContent = wasHidden ? "â–ľ" : "â–¸";
+  if (arrow) arrow.textContent = wasHidden ? "▾" : "▸";
 }
 
 function renderFinanceChart(days) {
@@ -894,7 +895,7 @@ function renderFinanceChart(days) {
     const isWeekend = [0,6].includes(new Date(`${day.date}T00:00:00`).getDay());
 
     bars += `<rect class="chart-bar-h${isWeekend ? " chart-bar-weekend" : ""}" x="${x.toFixed(1)}" y="${hY.toFixed(1)}" width="${barW}" height="${hH.toFixed(1)}" rx="3"
-      data-tip="${formatDate(day.date)}: ${day.hours.toFixed(1)} h Â· ${day.employeesCount} os."/>`;
+      data-tip="${formatDate(day.date)}: ${day.hours.toFixed(1)} h · ${day.employeesCount} os."/>`;
 
     if (n <= 35) {
       bars += `<text x="${labelX.toFixed(1)}" y="${H - 5}" text-anchor="middle" class="chart-label">${label}</text>`;
@@ -934,7 +935,7 @@ function renderFinanceChart(days) {
   });
 }
 
-// â”€â”€ ANALYSIS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── ANALYSIS ─────────────────────────────────────────────────────────────
 
 function renderAnalysis() {
   const summaries = getSummaries();
@@ -991,11 +992,11 @@ function renderAnalysis() {
             </div>
             <div class="analysis-stat">
               <span>Norma</span>
-              <strong>${norm || "â€“"} h</strong>
+              <strong>${norm || "–"} h</strong>
             </div>
             <div class="analysis-stat">
-              <span>WypeĹ‚nienie</span>
-              <strong class="${isOver ? 'over' : isDone ? 'ok' : ''}">${norm ? normPct + "%" : "â€“"}</strong>
+              <span>Wypełnienie</span>
+              <strong class="${isOver ? 'over' : isDone ? 'ok' : ''}">${norm ? normPct + "%" : "–"}</strong>
             </div>
             <div class="analysis-stat">
               <span>Dni pracy</span>
@@ -1007,7 +1008,7 @@ function renderAnalysis() {
               <strong>${money(item.employee.rate)}/h</strong>
             </div>
             <div class="analysis-stat">
-              <span>Koszt caĹ‚kowity</span>
+              <span>Koszt całkowity</span>
               <strong>${money(item.cost)}</strong>
             </div>
             ` : ""}
@@ -1021,7 +1022,7 @@ function renderAnalysis() {
     .join("");
 }
 
-// â”€â”€ Links â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Links ────────────────────────────────────────────────────────────────
 
 function renderLinks() {
   const base = `${location.origin}${location.pathname}`;
@@ -1032,7 +1033,7 @@ function renderLinks() {
   document.querySelector("#managerLink").textContent = `${base}?role=manager${apiPart}`;
 }
 
-// â”€â”€ Data helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── Data helpers ─────────────────────────────────────────────────────────
 
 function getSummaries(shifts = getPeriodShifts()) {
   return state.employees.map((employee) => {
@@ -1751,46 +1752,15 @@ async function saveRemote() {
 }
 
 function postToGoogleScript(url, payload) {
-  return new Promise((resolve, reject) => {
-    const iframeName = `googleSaveFrame${Date.now()}`;
-    const iframe = document.createElement("iframe");
-    iframe.name = iframeName;
-    iframe.style.display = "none";
-
-    const form = document.createElement("form");
-    form.method = "POST";
-    form.action = url;
-    form.target = iframeName;
-    form.style.display = "none";
-
-    const input = document.createElement("input");
-    input.type = "hidden";
-    input.name = "payload";
-    input.value = JSON.stringify(payload);
-    form.appendChild(input);
-
-    const cleanup = () => {
-      form.remove();
-      iframe.remove();
-    };
-
-    iframe.addEventListener("load", () => {
-      cleanup();
-      resolve(true);
-    }, { once: true });
-
-    iframe.addEventListener("error", () => {
-      cleanup();
-      reject(new Error("Google Script iframe error"));
-    }, { once: true });
-
-    document.body.appendChild(iframe);
-    document.body.appendChild(form);
-    form.submit();
-    setTimeout(() => {
-      cleanup();
-      resolve(true);
-    }, 4000);
+  const bodyData = new URLSearchParams();
+  bodyData.append("payload", JSON.stringify(payload));
+  
+  return fetch(url, {
+    method: "POST",
+    mode: "no-cors",
+    body: bodyData
+  }).then(() => true).catch(() => {
+    throw new Error("Blad zapisu w tle");
   });
 }
 
@@ -2016,5 +1986,3 @@ window.toggleCalDay = function(dateStr) {
     el.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
 };
-
-
