@@ -76,9 +76,12 @@
               Import Excel
               <input id="importCsvInput" type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,text/plain" />
             </label>
+            <label class="ghost-button file-button manager-tools">
+              Import sprzedaży
+              <input id="importRestaurantSalesInput" type="file" accept=".csv,.txt,text/csv,text/plain" />
+            </label>
           </div>
         </header>
-
         <!-- DZISIAJ -->
         <section id="today" class="view">
           <div class="panel">
@@ -265,6 +268,14 @@
                 <h2>Podsumowanie pracy</h2>
               </div>
             </div>
+            <fieldset id="dashboardDepartmentFilter" class="dashboard-departments">
+              <legend>Dział</legend>
+              <div class="dashboard-department-options">
+                <label><input type="radio" name="dashboardDepartment" value="all" checked /><span>Wszystko</span></label>
+                <label><input type="radio" name="dashboardDepartment" value="kino" /><span>Kino</span></label>
+                <label><input type="radio" name="dashboardDepartment" value="restauracja" /><span>Restauracja</span></label>
+              </div>
+            </fieldset>
             <div class="report-controls">
               <label>Od <input id="dashboardFrom" type="date" /></label>
               <label>Do <input id="dashboardTo" type="date" /></label>
@@ -286,20 +297,12 @@
               <strong id="totalHours">0</strong>
             </article>
             <article class="metric finance-visible">
-              <span>Koszt wynagrodzeń</span>
-              <strong id="totalPayroll">0 zł</strong>
-            </article>
-            <article class="metric finance-visible">
-              <span>Nadgodziny łącznie</span>
-              <strong id="totalOvertime">0 h</strong>
+              <span>Suma wynagrodzeń</span>
+              <strong id="dashboardTotalPayroll">0 zł</strong>
             </article>
             <article class="metric">
               <span>Dni z obsadą</span>
               <strong id="daysWithStaff">0</strong>
-            </article>
-            <article class="metric finance-visible">
-              <span>Koszt / dzień roboczy</span>
-              <strong id="costPerDay">0 zł</strong>
             </article>
             <article class="metric">
               <span>Śr. godzin / dzień</span>
@@ -328,7 +331,7 @@
             <div id="financeChart" class="finance-chart-wrap"></div>
           </div>
 
-          <div class="panel report-panel finance-visible">
+          <template id="dashboardReportTemplate"><div class="panel report-panel finance-visible">
             <div class="panel-header">
               <div>
                 <p class="eyebrow">Raport dla księgowości</p>
@@ -338,7 +341,7 @@
             <div class="report-controls">
               <label>
                 Zakres
-                <select id="reportRange">
+                <select data-archived-id="reportRange">
                   <option value="month">Miesiąc</option>
                   <option value="week">Tydzień</option>
                   <option value="day">Dzień</option>
@@ -349,6 +352,7 @@
               <button id="analysisReportBtn" class="ghost-button" type="button">Pobierz analizÄ™ Excel</button>
             </div>
           </div>
+          </template>
         </section>
 
         <!-- STAWKI -->
@@ -410,6 +414,75 @@
             </div>
             <div id="analysisList" class="analysis-list"></div>
           </div>
+
+          <div class="panel finance-visible analysis-restaurant-panel">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Ukryta analiza restauracji</p>
+                <h2>Koszty pracy i obrót POS</h2>
+              </div>
+            </div>
+            <div class="metric-grid">
+              <article class="metric">
+                <span>Koszt pracy restauracji</span>
+                <strong id="totalPayroll">0 zł</strong>
+              </article>
+              <article class="metric">
+                <span>Sprzedaż restauracji brutto</span>
+                <strong id="restaurantGross">0 zł</strong>
+              </article>
+              <article class="metric">
+                <span>Sprzedaż restauracji netto</span>
+                <strong id="restaurantNet">0 zł</strong>
+              </article>
+              <article class="metric">
+                <span>Koszt pracy / sprzedaż</span>
+                <strong id="restaurantLaborShare">0%</strong>
+              </article>
+              <article class="metric">
+                <span>Wynik po koszcie pracy</span>
+                <strong id="restaurantAfterPayroll">0 zł</strong>
+              </article>
+            </div>
+            <div class="restaurant-grid">
+              <div>
+                <div class="section-header">
+                  <p class="eyebrow">Sprzedaż restauracji</p>
+                  <h3>Sekcje w wybranym miesiącu</h3>
+                </div>
+                <div id="restaurantSectionSummary" class="restaurant-summary"></div>
+              </div>
+              <div>
+                <div class="section-header">
+                  <p class="eyebrow">Najlepiej sprzedające się</p>
+                  <h3>Pozycje z raportów POS</h3>
+                </div>
+                <div id="restaurantTopArticles" class="restaurant-summary"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel report-panel finance-visible">
+            <div class="panel-header">
+              <div>
+                <p class="eyebrow">Raport dla księgowości</p>
+                <h2>Eksport do Excela</h2>
+              </div>
+            </div>
+            <div class="report-controls">
+              <label>
+                Zakres
+                <select id="reportRange">
+                  <option value="month">Miesiąc</option>
+                  <option value="week">Tydzień</option>
+                  <option value="day">Dzień</option>
+                </select>
+              </label>
+              <label>Data raportu <input data-archived-id="reportDate" type="date" /></label>
+              <button data-archived-id="reportCsvBtn" class="primary-button" type="button">Pobierz raport Excel</button>
+              <button data-archived-id="analysisReportBtn" class="ghost-button" type="button">Pobierz analizę Excel</button>
+            </div>
+          </div>
         </section>
 
         <!-- LINKI -->
@@ -462,11 +535,15 @@
                 <button class="primary-button" type="submit">Zapisz ustawienia</button>
                 <button id="loadRemoteBtn" class="ghost-button" type="button">Pobierz z arkusza</button>
                 <button id="saveRemoteBtn" class="ghost-button" type="button">Wyślij do arkusza</button>
+                <button id="checkConnectionBtn" class="ghost-button" type="button">Sprawdź połączenie</button>
+                <button id="copyRecoveryLinkBtn" class="ghost-button" type="button">Kopiuj link przywracający połączenie</button>
+                <button id="disconnectApiBtn" class="ghost-button" type="button">Odłącz Google Sheets</button>
               </div>
             </form>
             <p class="note">
-              Jeśli pole jest puste, dane zapisują się tylko w tej przeglądarce. Po wklejeniu linku API przycisk Synchronizuj będzie pobierał i zapisywał dane w Google Sheets.
+              Zapisz link API, a następnie sprawdź połączenie. Zachowaj link przywracający połączenie w zakładkach — zawiera konfigurację także na wypadek wyczyszczenia pamięci przeglądarki. Udostępniaj go tylko uprawnionym osobom. Regularnie pobieraj kopię danych przyciskiem Eksport. Wyczyszczenie pola nie odłącza arkusza; służy do tego osobny przycisk.
             </p>
+            <p id="storageHealth" class="storage-health" role="status" aria-live="polite"></p>
           </div>
         </section>
       </main>

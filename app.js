@@ -1,5 +1,9 @@
 ﻿const STORAGE_KEY = "grafik-prosty-data-v1";
 const API_URL_KEY = "grafik-prosty-api-url";
+let localSaveError = "";
+let settingsSaveError = "";
+let connectionStatus = "Połączenie nie zostało jeszcze sprawdzone.";
+let remoteSaveQueue = Promise.resolve();
 
 const initialState = {
   employees: [
@@ -8,7 +12,8 @@ const initialState = {
     { id: crypto.randomUUID(), name: "Julia Zielinska", position: "Restauracja", rate: 30, norm: 168 }
   ],
   shifts: [],
-  schedules: []
+  schedules: [],
+  restaurantSales: []
 };
 
 let activeDepartment = "Restauracja";
@@ -17,7 +22,7 @@ const params = new URLSearchParams(location.search);
 let role = params.get("role") || "manager";
 if (role === "boss") role = "owner";
 if (!["input", "owner", "manager"].includes(role)) role = "manager";
-if (params.get("api")) localStorage.setItem(API_URL_KEY, params.get("api"));
+let configuredApiUrl = validApiUrl(params.get("api")) || validApiUrl(readBrowserStorage("localStorage", API_URL_KEY)) || validApiUrl(readBrowserStorage("sessionStorage", API_URL_KEY)) || "";
 
 const roleNames = {
   input: "Tryb wpisywania godzin",
@@ -86,11 +91,12 @@ const els = {
   dashboardFrom: document.querySelector("#dashboardFrom"),
   dashboardTo: document.querySelector("#dashboardTo"),
   dashboardQuickRange: document.querySelector("#dashboardQuickRange"),
+  dashboardDepartmentFilter: document.querySelector("#dashboardDepartmentFilter"),
   dashboardSearch: document.querySelector("#dashboardSearch"),
   dailySummary: document.querySelector("#dailySummary"),
   totalHours: document.querySelector("#totalHours"),
+  dashboardTotalPayroll: document.querySelector("#dashboardTotalPayroll"),
   totalPayroll: document.querySelector("#totalPayroll"),
-  totalOvertime: document.querySelector("#totalOvertime"),
   daysWithStaff: document.querySelector("#daysWithStaff"),
   costPerDay: document.querySelector("#costPerDay"),
   avgHoursPerDay: document.querySelector("#avgHoursPerDay"),
@@ -108,13 +114,20 @@ const els = {
   analysisList: document.querySelector("#analysisList"),
   exportJsonBtn: document.querySelector("#exportJsonBtn"),
   exportCsvBtn: document.querySelector("#exportCsvBtn"),
-  reportCsvBtn: document.querySelector("#reportCsvBtn"),
-  analysisReportBtn: document.querySelector("#analysisReportBtn"),
-  reportRange: document.querySelector("#reportRange"),
-  reportDate: document.querySelector("#reportDate"),
+  reportCsvBtn: document.querySelector("#reportCsvBtn, [data-archived-id='reportCsvBtn']"),
+  analysisReportBtn: document.querySelector("#analysisReportBtn, [data-archived-id='analysisReportBtn']"),
+  reportRange: document.querySelector("#reportRange, [data-archived-id='reportRange']"),
+  reportDate: document.querySelector("#reportDate, [data-archived-id='reportDate']"),
   syncBtn: document.querySelector("#syncBtn"),
   importJsonInput: document.querySelector("#importJsonInput"),
   importCsvInput: document.querySelector("#importCsvInput"),
+  importRestaurantSalesInput: document.querySelector("#importRestaurantSalesInput"),
+  restaurantGross: document.querySelector("#restaurantGross"),
+  restaurantNet: document.querySelector("#restaurantNet"),
+  restaurantLaborShare: document.querySelector("#restaurantLaborShare"),
+  restaurantAfterPayroll: document.querySelector("#restaurantAfterPayroll"),
+  restaurantSectionSummary: document.querySelector("#restaurantSectionSummary"),
+  restaurantTopArticles: document.querySelector("#restaurantTopArticles"),
   settingsForm: document.querySelector("#settingsForm"),
   apiUrl: document.querySelector("#apiUrl"),
   loadRemoteBtn: document.querySelector("#loadRemoteBtn"),
@@ -135,13 +148,15 @@ async function boot() {
   els.dashboardFrom.value = rangeStart;
   els.dashboardTo.value = rangeEnd;
   els.reportDate.value = today();
-  els.apiUrl.value = localStorage.getItem(API_URL_KEY) || "";
+  els.apiUrl.value = configuredApiUrl;
+  if (configuredApiUrl) persistApiUrl(configuredApiUrl);
+  renderStorageHealth();
   applyRole();
   bindEvents();
   if (getApiUrl()) {
     const loaded = await loadRemote({ silent: true, render: false });
     if (loaded) showToast("Polaczono z Google Sheets");
-  } else {
+  } else if (!localSaveError) {
     seedDemoShifts();
   }
   renderAll();
@@ -158,6 +173,7 @@ function bindEvents() {
   els.dashboardFrom.addEventListener("change", renderDashboard);
   els.dashboardTo.addEventListener("change", renderDashboard);
   els.dashboardQuickRange.addEventListener("change", applyDashboardQuickRange);
+  els.dashboardDepartmentFilter?.addEventListener("change", renderDashboard);
   els.dashboardSearch.addEventListener("input", renderDashboard);
   els.analysisSort.addEventListener("change", renderAnalysis);
   els.quickAddEmployeeBtn?.addEventListener("click", quickAddEmployee);
@@ -253,9 +269,18 @@ function bindEvents() {
   els.syncBtn.addEventListener("click", syncRemote);
   els.importJsonInput.addEventListener("change", importJson);
   els.importCsvInput.addEventListener("change", importCsv);
+  els.importRestaurantSalesInput?.addEventListener("change", importRestaurantSalesCsv);
   els.settingsForm.addEventListener("submit", saveSettings);
   els.loadRemoteBtn.addEventListener("click", loadRemote);
   els.saveRemoteBtn.addEventListener("click", saveRemote);
+  document.querySelector("#checkConnectionBtn")?.addEventListener("click", checkConnection);
+  document.querySelector("#copyRecoveryLinkBtn")?.addEventListener("click", copyRecoveryLink);
+  document.querySelector("#disconnectApiBtn")?.addEventListener("click", disconnectApi);
+  window.addEventListener("beforeunload", (event) => {
+    if (!localSaveError) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
   els.cancelShiftEditBtn.addEventListener("click", resetShiftForm);
 
   document.querySelectorAll(".copy-link").forEach((button) => {
@@ -825,30 +850,27 @@ function renderDashboard() {
   const search = els.dashboardSearch.value.toLowerCase().trim();
   const rangeShifts = getDashboardShifts();
   const summaries = getSummaries(rangeShifts);
-  const days = getDailySummaries(rangeShifts).filter((day) => {
+  const rangeDays = getDailySummaries(rangeShifts);
+  const days = rangeDays.filter((day) => {
     if (!search) return true;
     return day.date.includes(search) || day.items.some((item) => item.employee.name.toLowerCase().includes(search));
   });
 
   const totalHours = summaries.reduce((sum, item) => sum + item.hours, 0);
   const totalPayroll = summaries.reduce((sum, item) => sum + item.cost, 0);
-  const totalOvertime = summaries.reduce((sum, item) => sum + item.overtime, 0);
-  const daysWithStaff = days.filter(d => d.employeesCount > 0).length;
-  const costPerDay = daysWithStaff > 0 ? totalPayroll / daysWithStaff : 0;
+  const daysWithStaff = rangeDays.filter(d => d.employeesCount > 0).length;
   const avgHoursPerDay = daysWithStaff > 0 ? totalHours / daysWithStaff : 0;
   const activeEmpCount = summaries.filter(s => s.hours > 0).length;
 
   if (els.totalHours) els.totalHours.textContent = totalHours.toFixed(1);
-  if (els.totalPayroll) els.totalPayroll.textContent = money(totalPayroll);
-  if (els.totalOvertime) els.totalOvertime.textContent = totalOvertime.toFixed(1) + " h";
+  if (els.dashboardTotalPayroll) els.dashboardTotalPayroll.textContent = money(totalPayroll);
   if (els.daysWithStaff) els.daysWithStaff.textContent = String(daysWithStaff);
-  if (els.costPerDay) els.costPerDay.textContent = money(costPerDay);
   if (els.avgHoursPerDay) els.avgHoursPerDay.textContent = avgHoursPerDay.toFixed(1) + " h";
   if (els.activeEmployees) els.activeEmployees.textContent = String(activeEmpCount);
 
   els.dailySummary.innerHTML = days.length
     ? days.sort((a,b) => a.date.localeCompare(b.date)).map(renderDayCard).join("")
-    : `<p class="meta">Brak wpisów dla wybranego zakresu.</p>`;
+    : `<p class="meta">Brak wpisów dla wybranego działu, zakresu dat i wyszukiwania.</p>`;
 
   renderFinanceChart(days);
 }
@@ -904,6 +926,71 @@ function toggleDayDetails(date) {
   const wasHidden = list.classList.contains("is-hidden");
   list.classList.toggle("is-hidden");
   if (arrow) arrow.textContent = wasHidden ? "▾" : "▸";
+}
+
+function renderRestaurantSalesDashboard(sales) {
+  if (!els.restaurantSectionSummary || !els.restaurantTopArticles) return;
+  if (!sales.length) {
+    const empty = `<p class="meta">Brak zaimportowanej sprzedaży restauracji dla wybranego zakresu.</p>`;
+    els.restaurantSectionSummary.innerHTML = empty;
+    els.restaurantTopArticles.innerHTML = empty;
+    return;
+  }
+
+  const sectionRows = groupRestaurantSales(sales, "section")
+    .sort((a, b) => b.gross - a.gross)
+    .map((item) => renderRestaurantSummaryRow(item.name, item.quantity, item.net, item.gross))
+    .join("");
+
+  const topArticleRows = groupRestaurantSales(sales, "article")
+    .sort((a, b) => b.gross - a.gross)
+    .slice(0, 8)
+    .map((item) => renderRestaurantSummaryRow(item.name, item.quantity, item.net, item.gross, item.section))
+    .join("");
+
+  els.restaurantSectionSummary.innerHTML = sectionRows || `<p class="meta">Brak sekcji w raporcie.</p>`;
+  els.restaurantTopArticles.innerHTML = topArticleRows || `<p class="meta">Brak artykułów w raporcie.</p>`;
+}
+
+function renderRestaurantSummaryRow(name, quantity, net, gross, meta = "") {
+  return `
+    <div class="restaurant-row">
+      <div>
+        <strong>${escapeHtml(name || "Bez nazwy")}</strong>
+        ${meta ? `<span>${escapeHtml(meta)}</span>` : ""}
+      </div>
+      <span>${round2(quantity)}</span>
+      <span>${money(net)}</span>
+      <span>${money(gross)}</span>
+    </div>
+  `;
+}
+
+function summarizeRestaurantSales(sales) {
+  return sales.reduce((summary, sale) => {
+    summary.quantity += Number(sale.quantity || 0);
+    summary.net += Number(sale.net || 0);
+    summary.gross += Number(sale.gross || 0);
+    summary.vat += Number(sale.vat || 0);
+    return summary;
+  }, { quantity: 0, net: 0, gross: 0, vat: 0 });
+}
+
+function groupRestaurantSales(sales, key) {
+  const grouped = new Map();
+  sales.forEach((sale) => {
+    const name = sale[key] || "Bez nazwy";
+    const mapKey = key === "article" ? `${sale.section || ""}|${name}` : name;
+    if (!grouped.has(mapKey)) {
+      grouped.set(mapKey, { name, section: sale.section || "", quantity: 0, net: 0, gross: 0, vat: 0 });
+    }
+    const item = grouped.get(mapKey);
+    item.quantity += Number(sale.quantity || 0);
+    item.net += Number(sale.net || 0);
+    item.gross += Number(sale.gross || 0);
+    item.vat += Number(sale.vat || 0);
+  });
+  return [...grouped.values()];
 }
 
 function renderFinanceChart(days) {
@@ -986,6 +1073,7 @@ function renderAnalysis() {
 
   if (!summaries.length) {
     els.analysisList.innerHTML = `<p class="meta">Brak danych.</p>`;
+    renderRestaurantAnalysis();
     return;
   }
 
@@ -1057,12 +1145,38 @@ function renderAnalysis() {
       `;
     })
     .join("");
+
+  renderRestaurantAnalysis();
+}
+
+function renderRestaurantAnalysis() {
+  const [start, end] = getMonthBounds(`${els.periodMonth.value || currentMonth()}-01`);
+  const restaurantShifts = state.shifts.filter((shift) =>
+    shift.date >= start &&
+    shift.date <= end &&
+    shiftDepartment(shift) === "Restauracja"
+  );
+  const restaurantPayroll = restaurantShifts.reduce((sum, shift) => {
+    const employee = findEmployee(shift.employeeId);
+    return sum + calculatePaidHours(shift) * Number(employee?.rate || 0);
+  }, 0);
+  const restaurantSales = getRestaurantSalesForRange(start, end);
+  const restaurantSummary = summarizeRestaurantSales(restaurantSales);
+  const restaurantLaborShare = restaurantSummary.gross ? (restaurantPayroll / restaurantSummary.gross) * 100 : 0;
+  const restaurantAfterPayroll = restaurantSummary.gross - restaurantPayroll;
+
+  if (els.totalPayroll) els.totalPayroll.textContent = money(restaurantPayroll);
+  if (els.restaurantGross) els.restaurantGross.textContent = money(restaurantSummary.gross);
+  if (els.restaurantNet) els.restaurantNet.textContent = money(restaurantSummary.net);
+  if (els.restaurantLaborShare) els.restaurantLaborShare.textContent = restaurantLaborShare.toFixed(1) + "%";
+  if (els.restaurantAfterPayroll) els.restaurantAfterPayroll.textContent = money(restaurantAfterPayroll);
+  renderRestaurantSalesDashboard(restaurantSales);
 }
 
 // ── Links ────────────────────────────────────────────────────────────────
 
 function renderLinks() {
-  const base = `${location.origin}${location.pathname}`;
+  const base = location.href.split(/[?#]/)[0];
   const api = getApiUrl();
   const apiPart = api ? `&api=${encodeURIComponent(api)}` : "";
   document.querySelector("#inputLink").textContent = `${base}?role=input${apiPart}`;
@@ -1112,7 +1226,28 @@ function getDailySummaries(shifts = getPeriodShifts()) {
 function getDashboardShifts() {
   const start = els.dashboardFrom.value || `${currentMonth()}-01`;
   const end = els.dashboardTo.value || today();
-  return state.shifts.filter((shift) => shift.date >= start && shift.date <= end);
+  return state.shifts.filter((shift) =>
+    shift.date >= start &&
+    shift.date <= end &&
+    matchesDashboardDepartment(shift)
+  );
+}
+
+function getRestaurantSalesForRange(start, end) {
+  return state.restaurantSales.filter((sale) => saleMatchesRange(sale, start, end));
+}
+
+function saleMatchesRange(sale, start, end) {
+  const saleStart = sale.dateFrom || sale.date;
+  const saleEnd = sale.dateTo || sale.date;
+  return saleStart <= end && saleEnd >= start;
+}
+
+function matchesDashboardDepartment(shift) {
+  const filter = els.dashboardDepartmentFilter?.querySelector("input:checked")?.value || "all";
+  if (filter === "all") return true;
+  const department = shiftDepartment(shift).toLowerCase();
+  return filter === "kino" ? department === "kino" : department === "restauracja";
 }
 
 function applyDashboardQuickRange() {
@@ -1785,6 +1920,204 @@ function importCsv(event) {
   reader.readAsText(file, "utf-8");
 }
 
+function importRestaurantSalesCsv(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const rows = parseDelimitedText(decodeTextFile(reader.result));
+      importRestaurantSalesRows(rows, file.name);
+    } catch (error) {
+      showToast(error.message || "Nie udalo sie zaimportowac sprzedazy");
+    } finally {
+      event.target.value = "";
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+function decodeTextFile(buffer) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(buffer);
+  } catch (error) {
+    return new TextDecoder("windows-1250").decode(buffer);
+  }
+}
+
+function importRestaurantSalesRows(rows, sourceName = "") {
+  if (rows.length < 2) throw new Error("Pusty plik sprzedazy");
+  const table = findRestaurantSalesTable(rows);
+  const reportRange = inferRestaurantReportRange(rows, sourceName);
+  if (!table) {
+    const categorySales = parseRestaurantCategorySalesRows(rows, sourceName, reportRange);
+    if (!categorySales.length) {
+      throw new Error("Brak kolumn: data, sekcja/grupa, artykul, ilosc, netto lub brutto");
+    }
+    importRestaurantSalesRecords(categorySales);
+    return;
+  }
+
+  const sales = [];
+  const { indexes, dataRows } = table;
+  const fallbackDate = reportRange.date;
+
+  dataRows.forEach((row) => {
+    const date = normalizeDateCell(row[indexes.date]) || fallbackDate;
+    const section = cleanCell(row[indexes.section]) || "Bez sekcji";
+    const article = cleanCell(row[indexes.article]) || "Bez nazwy";
+    const quantity = indexes.quantity >= 0 ? normalizeNumberCell(row[indexes.quantity]) : 0;
+    const net = indexes.net >= 0 ? normalizeNumberCell(row[indexes.net]) : null;
+    const gross = indexes.gross >= 0 ? normalizeNumberCell(row[indexes.gross]) : null;
+    const vat = indexes.vat >= 0 ? normalizeNumberCell(row[indexes.vat]) : null;
+
+    if (!date || (!section && !article) || (net === null && gross === null)) {
+      return;
+    }
+
+    sales.push({
+      id: crypto.randomUUID(),
+      source: "Restauracja POS",
+      importSource: sourceName,
+      date,
+      dateFrom: reportRange.start || date,
+      dateTo: reportRange.end || date,
+      section,
+      article,
+      quantity: Number(quantity || 0),
+      net: Number(net ?? 0),
+      gross: Number(gross ?? net ?? 0),
+      vat: Number(vat ?? ((gross ?? 0) - (net ?? 0)))
+    });
+  });
+
+  importRestaurantSalesRecords(sales);
+}
+
+function importRestaurantSalesRecords(sales) {
+  let imported = 0;
+  let skipped = 0;
+
+  sales.forEach((sale) => {
+    const duplicate = state.restaurantSales.some((item) =>
+      item.date === sale.date &&
+      (item.dateFrom || item.date) === (sale.dateFrom || sale.date) &&
+      (item.dateTo || item.date) === (sale.dateTo || sale.date) &&
+      item.section.toLowerCase() === sale.section.toLowerCase() &&
+      item.article.toLowerCase() === sale.article.toLowerCase() &&
+      Number(item.quantity || 0) === sale.quantity &&
+      Number(item.net || 0) === sale.net &&
+      Number(item.gross || 0) === sale.gross
+    );
+
+    if (duplicate) {
+      skipped++;
+      return;
+    }
+
+    state.restaurantSales.push(sale);
+    imported++;
+  });
+
+  if (!imported) throw new Error("Brak nowych pozycji sprzedazy w pliku");
+  saveState();
+  renderAll();
+  showToast(skipped ? `Zaimportowano ${imported} pozycji, pominieto ${skipped}` : `Zaimportowano ${imported} pozycji sprzedazy`);
+  autoSaveRemote();
+}
+
+function parseRestaurantCategorySalesRows(rows, sourceName, reportRange) {
+  const headerRowIndex = rows.findIndex((row) => {
+    const headers = (row || []).map(normalizeHeader);
+    return findHeaderLike(headers, ["artykul", "nazwa artykulu"]) >= 0 &&
+      findHeaderLike(headers, ["ilosc", "szt", "qty"]) >= 0 &&
+      (findHeaderLike(headers, ["netto", "wartosc netto"]) >= 0 || findHeaderLike(headers, ["brutto", "wartosc brutto"]) >= 0);
+  });
+  if (headerRowIndex < 0) return [];
+
+  const headers = rows[headerRowIndex].map(normalizeHeader);
+  const indexes = {
+    article: findHeaderLike(headers, ["artykul", "nazwa artykulu"]),
+    quantity: findHeaderLike(headers, ["ilosc", "szt", "qty"]),
+    net: findHeaderLike(headers, ["netto", "wartosc netto", "sprzedaz netto"]),
+    gross: findHeaderLike(headers, ["brutto", "wartosc brutto", "sprzedaz brutto"]),
+    vat: findHeaderLike(headers, ["vat", "podatek", "kwota vat"])
+  };
+
+  const sales = [];
+  let currentSection = "";
+  rows.slice(headerRowIndex + 1).forEach((row) => {
+    const articleCell = cleanCell(row[indexes.article]);
+    const nextCell = cleanCell(row[indexes.article + 1]);
+    const quantity = indexes.quantity >= 0 ? normalizeNumberCell(row[indexes.quantity]) : null;
+    const net = indexes.net >= 0 ? normalizeNumberCell(row[indexes.net]) : null;
+    const gross = indexes.gross >= 0 ? normalizeNumberCell(row[indexes.gross]) : null;
+    const vat = indexes.vat >= 0 ? normalizeNumberCell(row[indexes.vat]) : null;
+
+    if (/^\d+$/.test(articleCell) && nextCell && net === null && gross === null) {
+      currentSection = nextCell;
+      return;
+    }
+
+    if (!articleCell || /^razem\b/i.test(articleCell) || !currentSection || (net === null && gross === null)) {
+      return;
+    }
+
+    sales.push({
+      id: crypto.randomUUID(),
+      source: "Restauracja POS",
+      importSource: sourceName,
+      date: reportRange.date,
+      dateFrom: reportRange.start || reportRange.date,
+      dateTo: reportRange.end || reportRange.date,
+      section: currentSection,
+      article: articleCell,
+      quantity: Number(quantity || 0),
+      net: Number(net ?? 0),
+      gross: Number(gross ?? net ?? 0),
+      vat: Number(vat ?? ((gross ?? 0) - (net ?? 0)))
+    });
+  });
+
+  return sales;
+}
+
+function inferRestaurantReportRange(rows, sourceName = "") {
+  const text = rows.flat().map(cleanCell).join(" ");
+  const rangeMatch = text.match(/od dnia\s+(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})\s+do dnia\s+(\d{1,2}[./-]\d{1,2}[./-]\d{2,4})/i);
+  const start = rangeMatch ? normalizeDateCell(rangeMatch[1]) : "";
+  const end = rangeMatch ? normalizeDateCell(rangeMatch[2]) : "";
+  const fallback = inferDateFromFileName(sourceName) || end || start || today();
+  return {
+    start: start || fallback,
+    end: end || fallback,
+    date: end || start || fallback
+  };
+}
+
+function findRestaurantSalesTable(rows) {
+  const maxHeaderRows = Math.min(rows.length, 30);
+  for (let rowIndex = 0; rowIndex < maxHeaderRows; rowIndex++) {
+    const headers = (rows[rowIndex] || []).map(normalizeHeader);
+    const indexes = {
+      date: findHeaderLike(headers, ["data", "dzien", "date", "data sprzedazy"]),
+      section: findHeaderLike(headers, ["sekcja", "grupa", "kategoria", "dzial", "grupa artykulow", "grupa towarowa"]),
+      article: findHeaderLike(headers, ["artykul", "nazwa", "produkt", "towar", "pozycja", "nazwa artykulu"]),
+      quantity: findHeaderLike(headers, ["ilosc", "szt", "qty", "quantity", "sprzedano"]),
+      net: findHeaderLike(headers, ["netto", "wartosc netto", "sprzedaz netto"]),
+      gross: findHeaderLike(headers, ["brutto", "wartosc brutto", "sprzedaz brutto"]),
+      vat: findHeaderLike(headers, ["vat", "podatek", "kwota vat"])
+    };
+    if (indexes.section >= 0 && indexes.article >= 0 && (indexes.net >= 0 || indexes.gross >= 0)) {
+      return {
+        indexes,
+        dataRows: rows.slice(rowIndex + 1)
+      };
+    }
+  }
+  return null;
+}
+
 function importExcelWorkbook(file, input) {
   if (!window.XLSX) {
     showToast("Brak biblioteki Excel. Zapisz plik jako CSV.");
@@ -1942,6 +2275,12 @@ function findHeaderIndex(headers, names) {
   return headers.findIndex((header) => names.includes(header));
 }
 
+function findHeaderLike(headers, names) {
+  return headers.findIndex((header) =>
+    names.some((name) => header === name || header.includes(name) || name.includes(header))
+  );
+}
+
 function cleanCell(value) {
   return String(value ?? "").replace(/^\uFEFF/, "").trim();
 }
@@ -2009,6 +2348,15 @@ function normalizeTimeCell(value) {
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
+function inferDateFromFileName(fileName) {
+  const text = String(fileName || "");
+  const isoMatch = text.match(/(20\d{2})[-_.](\d{1,2})[-_.](\d{1,2})/);
+  if (isoMatch) return `${isoMatch[1]}-${isoMatch[2].padStart(2, "0")}-${isoMatch[3].padStart(2, "0")}`;
+  const plMatch = text.match(/(\d{1,2})[-_.](\d{1,2})[-_.](20\d{2})/);
+  if (plMatch) return `${plMatch[3]}-${plMatch[2].padStart(2, "0")}-${plMatch[1].padStart(2, "0")}`;
+  return "";
+}
+
 function excelSerialToDate(serial) {
   if (!Number.isFinite(serial) || serial < 1) return null;
   const utcDays = Math.floor(serial - 25569);
@@ -2043,9 +2391,110 @@ function findOrCreateEmployee(name, rate = null) {
 
 function saveSettings(event) {
   event.preventDefault();
-  localStorage.setItem(API_URL_KEY, els.apiUrl.value.trim());
+  const url = validApiUrl(els.apiUrl.value);
+  if (!url) {
+    els.apiUrl.value = configuredApiUrl;
+    showToast("Wklej poprawny link Google Apps Script zakończony /exec. Do odłączenia służy osobny przycisk.");
+    return;
+  }
+  configuredApiUrl = url;
+  persistApiUrl(url);
+  connectionStatus = "Adres zapisany. Sprawdź połączenie z arkuszem.";
   renderLinks();
-  showToast("Ustawienia zapisane");
+  renderStorageHealth();
+  showToast(settingsSaveError || "Ustawienia zapisane. Zachowaj też link przywracający połączenie.");
+}
+
+function readBrowserStorage(kind, key) {
+  try { return window[kind].getItem(key) || ""; } catch { return ""; }
+}
+
+function validApiUrl(value) {
+  try {
+    const url = new URL(String(value || "").trim());
+    return url.protocol === "https:" && url.hostname === "script.google.com" &&
+      /^\/macros\/s\/[^/]+\/exec$/.test(url.pathname) && !url.username && !url.password ? url.href : "";
+  } catch { return ""; }
+}
+
+function persistApiUrl(url) {
+  settingsSaveError = "";
+  try { localStorage.setItem(API_URL_KEY, url); }
+  catch { settingsSaveError = "Nie można trwale zapisać ustawień. Zachowaj link przywracający połączenie."; }
+  try { sessionStorage.setItem(API_URL_KEY, url); } catch { /* URL remains available in this tab. */ }
+  try {
+    const current = new URL(location.href);
+    current.searchParams.set("api", url);
+    history.replaceState(null, "", current.href);
+  } catch { /* The recovery link can still be copied, including for local files. */ }
+}
+
+async function copyRecoveryLink() {
+  if (!configuredApiUrl) { showToast("Najpierw zapisz poprawny link API."); return; }
+  const url = new URL(location.href);
+  url.searchParams.set("api", configuredApiUrl);
+  url.searchParams.set("role", role);
+  try {
+    await navigator.clipboard.writeText(url.href);
+    showToast("Skopiowano link. Zapisz go w zakładkach lub w bezpiecznej notatce.");
+  } catch { window.prompt("Skopiuj link przywracający połączenie:", url.href); }
+}
+
+function disconnectApi() {
+  if (!confirm("Odłączyć Google Sheets? Dane godzin pozostaną w aplikacji i arkuszu.")) return;
+  try {
+    localStorage.removeItem(API_URL_KEY);
+    sessionStorage.removeItem(API_URL_KEY);
+    const url = new URL(location.href);
+    url.searchParams.delete("api");
+    history.replaceState(null, "", url.href);
+  } catch {
+    showToast("Nie można usunąć ustawień połączenia. Sprawdź uprawnienia przeglądarki.");
+    return;
+  }
+  configuredApiUrl = "";
+  els.apiUrl.value = "";
+  settingsSaveError = "";
+  connectionStatus = "";
+  renderLinks();
+  renderStorageHealth();
+}
+
+async function checkConnection() {
+  const url = getApiUrl();
+  if (!url) { showToast("Najpierw zapisz link API."); return; }
+  connectionStatus = "Sprawdzanie połączenia…";
+  renderStorageHealth();
+  try {
+    const data = await jsonp(url);
+    if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidłowa odpowiedź");
+    if (url !== getApiUrl()) return;
+    connectionStatus = "Połączenie działa — odczyt arkusza potwierdzony. Test nie zmienia danych.";
+  } catch {
+    if (url !== getApiUrl()) return;
+    connectionStatus = "Brak odpowiedzi arkusza. Adres zachowany; sprawdź internet i dostęp do wdrożenia Google.";
+  }
+  renderStorageHealth();
+}
+
+function renderStorageHealth() {
+  const element = document.querySelector("#storageHealth");
+  if (!element) return;
+  // Estimate UTF-16 storage usage; browsers differ in quota accounting.
+  let bytes = 0;
+  let readable = true;
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      bytes += 2 * (key.length + (localStorage.getItem(key) || "").length);
+    }
+  } catch { readable = false; }
+  const mib = bytes / (1024 * 1024);
+  const warning = mib >= 4;
+  const usage = readable ? `Pamięć lokalna: około ${mib.toFixed(2)} MiB. Punkt odniesienia: 5 MiB (limit zależy od przeglądarki).` : "Przeglądarka blokuje dostęp do pamięci lokalnej.";
+  const status = configuredApiUrl ? connectionStatus : "Google Sheets nie jest podłączony — dane są przechowywane tylko w tej przeglądarce.";
+  element.textContent = [usage, warning ? "Mało miejsca — wyeksportuj kopię danych i sprawdź zapis w arkuszu." : "", localSaveError, settingsSaveError, status].filter(Boolean).join(" ");
+  element.classList.toggle("storage-warning", warning || !readable || Boolean(localSaveError || settingsSaveError));
 }
 
 async function syncRemote() {
@@ -2056,8 +2505,7 @@ async function syncRemote() {
     return;
   }
   if (hasAnyData(state)) {
-    const saved = await saveRemote();
-    if (saved) await loadRemote();
+    await saveRemote();
   } else {
     await loadRemote();
   }
@@ -2071,7 +2519,13 @@ async function loadRemote(options = {}) {
     return false;
   }
   try {
+    const localSnapshot = JSON.stringify(state);
     const data = await jsonp(apiUrl);
+    if (apiUrl !== getApiUrl() || JSON.stringify(state) !== localSnapshot) {
+      connectionStatus = "Pominięto pobranie: dane lub połączenie zmieniły się w trakcie odczytu.";
+      renderStorageHealth();
+      return false;
+    }
     if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidlowe dane");
     if (silent && hasStoredState() && hasAnyData(state) && !hasAnyData(data)) {
       if (render) renderAll();
@@ -2079,38 +2533,56 @@ async function loadRemote(options = {}) {
       return false;
     }
     state = normalizeState(data);
+    connectionStatus = "Połączenie działa. Pobrano dane z arkusza.";
     saveState();
     if (render) renderAll();
     if (!silent) showToast("Pobrano dane z arkusza");
     return true;
   } catch {
+    connectionStatus = "Nie udało się odczytać arkusza. Adres API zachowany; sprawdź internet i dostęp do wdrożenia Google.";
+    renderStorageHealth();
     if (!silent) showToast("Nie udalo sie pobrac danych");
     return false;
   }
 }
 
-async function saveRemote() {
+function saveRemote() {
   const apiUrl = getApiUrl();
-  if (!apiUrl) { showToast("Brak linku API"); return false; }
-  try {
-    await postToGoogleScript(apiUrl, state);
-    showToast("Zapisano w arkuszu");
-    return true;
-  } catch {
-    showToast("Nie udalo sie zapisac w arkuszu - sprawdz link API");
-    return false;
-  }
+  if (!apiUrl) { showToast("Brak linku API"); return Promise.resolve(false); }
+  const snapshot = structuredClone(state);
+  remoteSaveQueue = remoteSaveQueue.then(async () => {
+    if (apiUrl !== getApiUrl()) return false;
+    connectionStatus = "Zapisywanie w Google Sheets…";
+    renderStorageHealth();
+    try {
+      await postToGoogleScript(apiUrl, snapshot);
+      if (apiUrl !== getApiUrl()) return false;
+      connectionStatus = `Zapis w arkuszu potwierdzony: ${new Date().toLocaleString("pl-PL")}.`;
+      showToast("Zapisano w arkuszu");
+      return true;
+    } catch {
+      connectionStatus = "Zapis w arkuszu niepotwierdzony. Adres API zachowany. Ponów synchronizację lub wyeksportuj kopię danych.";
+      showToast("Nie potwierdzono zapisu w arkuszu — sprawdź stan zapisu.");
+      return false;
+    } finally { renderStorageHealth(); }
+  });
+  return remoteSaveQueue;
 }
 
 async function postToGoogleScript(url, payload) {
   const bodyData = new URLSearchParams();
   bodyData.append("payload", JSON.stringify(payload));
 
-  await fetch(url, {
-    method: "POST",
-    mode: "no-cors",
-    body: bodyData
-  });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 20000);
+  try {
+    await fetch(url, {
+      method: "POST",
+      mode: "no-cors",
+      body: bodyData,
+      signal: controller.signal
+    });
+  } finally { clearTimeout(timeout); }
   await delay(900);
 
   const remoteData = await jsonp(url);
@@ -2125,19 +2597,21 @@ function autoSaveRemote() {
 }
 
 function getApiUrl() {
-  return (els.apiUrl.value || localStorage.getItem(API_URL_KEY) || "").trim();
+  return configuredApiUrl;
 }
 
 function jsonp(url) {
   return new Promise((resolve, reject) => {
     const callback = `grafikCallback${Date.now()}${Math.floor(Math.random() * 1000)}`;
     const script = document.createElement("script");
+    const timeout = setTimeout(() => { cleanup(); reject(new Error("Przekroczono czas odczytu arkusza")); }, 20000);
     const separator = url.includes("?") ? "&" : "?";
     script.src = `${url}${separator}callback=${callback}&_=${Date.now()}`;
     script.onerror = () => { cleanup(); reject(new Error("JSONP error")); };
     window[callback] = (data) => { cleanup(); resolve(data); };
-    function cleanup() { delete window[callback]; script.remove(); }
-    document.body.appendChild(script);
+    function cleanup() { clearTimeout(timeout); delete window[callback]; script.remove(); }
+    try { document.body.appendChild(script); }
+    catch (error) { cleanup(); reject(error); }
   });
 }
 
@@ -2149,12 +2623,13 @@ function hasAnyData(data) {
   return Boolean(data) && (
     (Array.isArray(data.employees) && data.employees.length > 0) ||
     (Array.isArray(data.shifts) && data.shifts.length > 0) ||
-    (Array.isArray(data.schedules) && data.schedules.length > 0)
+    (Array.isArray(data.schedules) && data.schedules.length > 0) ||
+    (Array.isArray(data.restaurantSales) && data.restaurantSales.length > 0)
   );
 }
 
 function hasStoredState() {
-  return Boolean(localStorage.getItem(STORAGE_KEY));
+  return Boolean(readBrowserStorage("localStorage", STORAGE_KEY));
 }
 
 function statesMatch(left, right) {
@@ -2210,12 +2685,13 @@ function seedDemoShifts() {
 }
 
 function loadState() {
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) return normalizeState(structuredClone(initialState));
   try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return normalizeState(structuredClone(initialState));
     return normalizeState(JSON.parse(raw));
   } catch {
-    return normalizeState(structuredClone(initialState));
+    localSaveError = "Nie można odczytać lokalnych danych. Nie zastępuj ich nowymi wpisami; sprawdź ustawienia pamięci, pobierz arkusz lub przywróć eksport JSON.";
+    return normalizeState({ employees: [], shifts: [], schedules: [], restaurantSales: [] });
   }
 }
 
@@ -2223,7 +2699,8 @@ function normalizeState(data) {
   return {
     employees: Array.isArray(data.employees) ? data.employees.map(normalizeEmployeeRecord).filter(Boolean) : [],
     shifts: Array.isArray(data.shifts) ? data.shifts.map(normalizeShiftRecord).filter(Boolean) : [],
-    schedules: Array.isArray(data.schedules) ? data.schedules.map(normalizeScheduleRecord).filter(Boolean) : []
+    schedules: Array.isArray(data.schedules) ? data.schedules.map(normalizeScheduleRecord).filter(Boolean) : [],
+    restaurantSales: Array.isArray(data.restaurantSales) ? data.restaurantSales.map(normalizeRestaurantSaleRecord).filter(Boolean) : []
   };
 }
 
@@ -2266,8 +2743,39 @@ function normalizeScheduleRecord(schedule) {
   };
 }
 
+function normalizeRestaurantSaleRecord(sale) {
+  if (!sale || typeof sale !== "object") return null;
+  const date = normalizeDateCell(sale.date) || sale.date || "";
+  if (!date) return null;
+  return {
+    ...sale,
+    id: sale.id || crypto.randomUUID(),
+    source: sale.source || "Restauracja POS",
+    importSource: sale.importSource || "",
+    date,
+    dateFrom: normalizeDateCell(sale.dateFrom) || sale.dateFrom || date,
+    dateTo: normalizeDateCell(sale.dateTo) || sale.dateTo || date,
+    section: cleanCell(sale.section) || "Bez sekcji",
+    article: cleanCell(sale.article) || "Bez nazwy",
+    quantity: Number(sale.quantity || 0),
+    net: Number(sale.net || 0),
+    gross: Number(sale.gross || 0),
+    vat: Number(sale.vat || 0)
+  };
+}
+
 function saveState() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localSaveError = "";
+    renderStorageHealth();
+    return true;
+  } catch {
+    localSaveError = "UWAGA: ostatnich zmian nie zapisano lokalnie (brak miejsca lub blokada pamięci). Nie zamykaj strony: wyeksportuj dane albo potwierdź zapis w Google Sheets.";
+    renderStorageHealth();
+    showToast("Błąd zapisu lokalnego — nie zamykaj strony, zabezpiecz dane.");
+    return false;
+  }
 }
 
 function findEmployee(id) {

@@ -43,6 +43,7 @@ Najczestsze przyczyny:
 2. W polu `Kto ma dostep` nie wybrano `Kazdy`.
 3. Wklejony link nie konczy sie na `/exec`.
 4. Po zmianie kodu Apps Script nie zrobiono ponownego wdrozenia.
+5. W arkuszu dziala stara wersja skryptu zapisujaca wszystkie dane w jednej komorce `DATA!A1`. Przy wiekszej liczbie wpisow Google Sheets moze odrzucic taki zapis, bo jedna komorka ma limit znakow.
 
 Jak naprawic po zmianie kodu:
 

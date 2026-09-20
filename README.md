@@ -35,6 +35,18 @@ Role są wybierane przez parametr w linku:
 
 Bez konfiguracji Google Sheets dane zapisują się lokalnie w przeglądarce (`localStorage`). Po wklejeniu linku API w zakładce `Ustawienia` aplikacja zapisuje dane również do Google Sheets. Excel nie jest bazą danych tej aplikacji - służy tylko jako plik importu/eksportu.
 
+## Kontrola pamięci i połączenia
+
+- Pasek nad zakładkami pokazuje orientacyjny rozmiar pamięci lokalnej oraz bieżący stan połączenia/zapisu. Ostrzega od około 4 MiB względem punktu odniesienia 5 MiB. Pomiar uwzględnia klucze i wartości w UTF-16; nie jest gwarancją wolnego miejsca ani pomiarem limitu Google Sheets.
+- Przy błędzie zapisu lokalnego aplikacja zachowuje dane w pamięci otwartej strony, pokazuje trwałe ostrzeżenie i próbuje ostrzec przed zamknięciem. Trzeba pobrać Eksport JSON lub uzyskać potwierdzenie zapisu w arkuszu.
+- W Ustawieniach przycisk „Sprawdź połączenie” wykonuje sam odczyt, bez podmiany danych. Odczyt i wysyłanie mają limit czasu; błąd sieci nie usuwa adresu API.
+- Zapisany adres API jest przechowywany lokalnie, dodatkowo w sesji i w adresie bieżącej strony. „Kopiuj link przywracający połączenie” pozwala zachować go niezależnie od pamięci przeglądarki. Zapisz ten link w zakładkach lub bezpiecznej notatce. Sam link nie jest kopią godzin i może zapewniać dostęp do arkusza — nie publikuj go.
+- Puste pole nie usuwa konfiguracji. Do odłączenia służy osobny przycisk z potwierdzeniem. Po odłączeniu stara zakładka zawierająca `api=...` nadal może ponownie podłączyć arkusz.
+- Korzystaj ze stałego adresu strony i profilu przeglądarki. Lokalny plik `file:` pod inną ścieżką może mieć inną pamięć; tryb prywatny i czyszczenie danych strony mogą usunąć dane lokalne. Kopia sesyjna nie zabezpiecza przed wyczyszczeniem całej pamięci przeglądarki.
+- Zapisy do Google są kolejkowane w obrębie jednej karty. To nie rozwiązuje konfliktów jednoczesnej edycji na wielu urządzeniach. Skrypt w repozytorium zapisuje dane w porcjach po 45 000 znaków; aktualnej wersji wdrożonej u użytkownika nie da się potwierdzić z samych plików projektu.
+
+Testy zabezpieczeń: `node --test tests/storage.test.cjs`.
+
 ## Udostępnienie linkiem bez własnego serwera
 
 Samą aplikację można wrzucić jako statyczną stronę, np. na GitHub Pages, Netlify albo Cloudflare Pages. To nie wymaga utrzymywania własnego serwera.

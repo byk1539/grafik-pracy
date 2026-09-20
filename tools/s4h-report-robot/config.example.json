@@ -1,0 +1,15 @@
+{
+  "posShortcut": "C:\\Users\\Acer\\AppData\\Roaming\\Microsoft\\Internet Explorer\\Quick Launch\\User Pinned\\TaskBar\\S4H Chef.lnk",
+  "posTargetPath": "C:\\WINDOWS\\Installer\\{0A279944-62B9-4794-944F-3470A8F4ADA3}\\_D75C29E2E294A4193FB019.exe",
+  "posArguments": "chef",
+  "posWorkingDirectory": "C:\\S4H\\",
+  "exportWatchFolder": "C:\\Users\\Acer\\Downloads",
+  "archiveFolder": "C:\\Users\\Acer\\Desktop\\grafik test 1\\data\\restaurant-sales",
+  "fileNameContains": ".csv",
+  "dateMode": "yesterday",
+  "reportName": "Raporty",
+  "notes": [
+    "Etap 1: robot uruchamia S4H Chef i pilnuje folderu eksportu CSV.",
+    "Etap 2: po kalibracji dopinamy automatyczne klikanie menu Raporty > Raporty sprzedazy > Sprzedaz ogolna > Sprzedaz."
+  ]
+}
