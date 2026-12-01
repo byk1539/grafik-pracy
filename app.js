@@ -1,9 +1,12 @@
-﻿const STORAGE_KEY = "grafik-prosty-data-v1";
+const STORAGE_KEY = "grafik-prosty-data-v1";
 const API_URL_KEY = "grafik-prosty-api-url";
 let localSaveError = "";
 let settingsSaveError = "";
 let connectionStatus = "Połączenie nie zostało jeszcze sprawdzone.";
 let remoteSaveQueue = Promise.resolve();
+let syncBase = null;
+let syncEpoch = 0;
+let lastBackup = null;
 
 const initialState = {
   employees: [
@@ -13,7 +16,8 @@ const initialState = {
   ],
   shifts: [],
   schedules: [],
-  restaurantSales: []
+  restaurantSales: [],
+  salesReports: []
 };
 
 let activeDepartment = "Restauracja";
@@ -35,6 +39,7 @@ const viewTitles = {
   entry: "Wpisy godzin",
   schedule: "Grafik",
   dashboard: "Dashboard",
+  owner: "Panel szefa",
   rates: "Stawki",
   analysis: "Analiza",
   sharing: "Linki dostepu",
@@ -156,8 +161,6 @@ async function boot() {
   if (getApiUrl()) {
     const loaded = await loadRemote({ silent: true, render: false });
     if (loaded) showToast("Polaczono z Google Sheets");
-  } else if (!localSaveError) {
-    seedDemoShifts();
   }
   renderAll();
 }
@@ -312,7 +315,7 @@ function applyRole() {
   });
 
   const firstAllowed = els.navItems.find((item) => !item.classList.contains("is-hidden"));
-  showView(firstAllowed?.dataset.view || "dashboard");
+  showView(role === "owner" ? "owner" : (firstAllowed?.dataset.view || "dashboard"));
 }
 
 function canViewFinancials() {
@@ -327,6 +330,9 @@ function showView(viewId) {
   }
   els.navItems.forEach((item) => item.classList.toggle("active", item.dataset.view === viewId));
   els.views.forEach((view) => view.classList.toggle("active", view.id === viewId));
+  const actions = document.querySelector(".topbar-actions");
+  if (viewId === "owner") document.getElementById("ownerTools").append(actions);
+  else document.getElementById("topTools").after(actions);
   els.viewTitle.textContent = viewTitles[viewId] || "Grafik";
 }
 
@@ -342,6 +348,7 @@ function renderAll() {
   renderDashboard();
   renderAnalysis();
   renderLinks();
+  if (typeof renderOwnerDashboard === "function") renderOwnerDashboard();
 }
 
 function renderScheduleEmployeeOptions() {
@@ -2469,6 +2476,7 @@ async function checkConnection() {
     const data = await jsonp(url);
     if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidłowa odpowiedź");
     if (url !== getApiUrl()) return;
+    lastBackup = data.backup;
     connectionStatus = "Połączenie działa — odczyt arkusza potwierdzony. Test nie zmienia danych.";
   } catch {
     if (url !== getApiUrl()) return;
@@ -2493,7 +2501,8 @@ function renderStorageHealth() {
   const warning = mib >= 4;
   const usage = readable ? `Pamięć lokalna: około ${mib.toFixed(2)} MiB. Punkt odniesienia: 5 MiB (limit zależy od przeglądarki).` : "Przeglądarka blokuje dostęp do pamięci lokalnej.";
   const status = configuredApiUrl ? connectionStatus : "Google Sheets nie jest podłączony — dane są przechowywane tylko w tej przeglądarce.";
-  element.textContent = [usage, warning ? "Mało miejsca — wyeksportuj kopię danych i sprawdź zapis w arkuszu." : "", localSaveError, settingsSaveError, status].filter(Boolean).join(" ");
+  const backup = role === "manager" && configuredApiUrl && lastBackup ? `Ostatnia kopia Drive: ${lastBackup.stamp.replace("_", " ")} (${Number(lastBackup.bytes).toLocaleString("pl-PL")} B).` : "";
+  element.textContent = [usage, backup, warning ? "Mało miejsca — wyeksportuj kopię danych i sprawdź zapis w arkuszu." : "", localSaveError, settingsSaveError, status].filter(Boolean).join(" ");
   element.classList.toggle("storage-warning", warning || !readable || Boolean(localSaveError || settingsSaveError));
 }
 
@@ -2527,11 +2536,24 @@ async function loadRemote(options = {}) {
       return false;
     }
     if (!Array.isArray(data.employees) || !Array.isArray(data.shifts)) throw new Error("Nieprawidlowe dane");
+    if (data.syncVersion !== 3) throw Error("Zaktualizuj wdrożenie Google Apps Script.");
+    lastBackup = data.backup;
+    const raw = remoteTables(data);
+    if (syncBase?.url === apiUrl && recordChanges(syncBase.raw, state).length) {
+      if (silent) {
+        connectionStatus = "Lokalne zmiany czekają na synchronizację.";
+        renderStorageHealth();
+        return await saveRemote();
+      }
+      if (!confirm("Pobranie zastąpi lokalne, niewysłane zmiany. Możesz najpierw wyeksportować JSON. Pobrać dane?")) return false;
+    }
     if (silent && hasStoredState() && hasAnyData(state) && !hasAnyData(data)) {
-      if (render) renderAll();
-      showToast("Arkusz jest pusty - zostawiam dane z tej przegladarki");
+      syncBase = {url:apiUrl, raw};
+      saveState();
       return false;
     }
+    syncEpoch++;
+    syncBase = {url:apiUrl, raw};
     state = normalizeState(data);
     connectionStatus = "Połączenie działa. Pobrano dane z arkusza.";
     saveState();
@@ -2550,47 +2572,92 @@ function saveRemote() {
   const apiUrl = getApiUrl();
   if (!apiUrl) { showToast("Brak linku API"); return Promise.resolve(false); }
   const snapshot = structuredClone(state);
+  const epoch = syncEpoch;
   remoteSaveQueue = remoteSaveQueue.then(async () => {
     if (apiUrl !== getApiUrl()) return false;
     connectionStatus = "Zapisywanie w Google Sheets…";
     renderStorageHealth();
     try {
-      await postToGoogleScript(apiUrl, snapshot);
+      if (epoch !== syncEpoch) return false;
+      await postToGoogleScript(apiUrl, snapshot, epoch);
       if (apiUrl !== getApiUrl()) return false;
       connectionStatus = `Zapis w arkuszu potwierdzony: ${new Date().toLocaleString("pl-PL")}.`;
       showToast("Zapisano w arkuszu");
       return true;
-    } catch {
-      connectionStatus = "Zapis w arkuszu niepotwierdzony. Adres API zachowany. Ponów synchronizację lub wyeksportuj kopię danych.";
-      showToast("Nie potwierdzono zapisu w arkuszu — sprawdź stan zapisu.");
+    } catch (error) {
+      connectionStatus = "Nie potwierdzono zapisu. " + (error.message || "Sprawdź połączenie.") + " Lokalne dane możesz wyeksportować do JSON.";
+      showToast(connectionStatus);
       return false;
     } finally { renderStorageHealth(); }
   });
   return remoteSaveQueue;
 }
 
-async function postToGoogleScript(url, payload) {
-  const bodyData = new URLSearchParams();
-  bodyData.append("payload", JSON.stringify(payload));
-
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 20000);
-  try {
-    await fetch(url, {
-      method: "POST",
-      mode: "no-cors",
-      body: bodyData,
-      signal: controller.signal
-    });
-  } finally { clearTimeout(timeout); }
-  await delay(900);
-
-  const remoteData = await jsonp(url);
-  if (!statesMatch(payload, remoteData)) {
-    throw new Error("Arkusz nie potwierdzil zapisu");
-  }
+function remoteTables(data) {
+  return Object.fromEntries(Object.keys(initialState).map(table => [table, data[table] || []]));
 }
 
+function rowKey(table, row) {
+  return table === "salesReports" ? SalesReport.key(row) : row.id;
+}
+
+function recordChanges(raw, snapshot) {
+  const changes = [];
+  const normalized = normalizeState(raw);
+  for (const table of Object.keys(initialState)) {
+    const index = rows => new Map(rows.map(row => [rowKey(table,row),row]));
+    const original = index(raw[table]);
+    const before = index(normalized[table]);
+    const after = index(normalizeTableRows(table,snapshot[table]));
+    for (const key of new Set([...before.keys(), ...after.keys()])) {
+      if (JSON.stringify(before.get(key)) !== JSON.stringify(after.get(key)))
+        changes.push({table,key,before:original.get(key) || null,after:after.get(key) || null});
+    }
+  }
+  return changes;
+}
+
+function normalizeTableRows(table, rows) {
+  return normalizeState({[table]:rows})[table];
+}
+
+async function postToGoogleScript(url, snapshot, epoch) {
+  let raw = syncBase?.url === url ? syncBase.raw : null;
+  if (!raw) {
+    const data = await jsonp(url);
+    if (data.syncVersion !== 3) throw Error("Zaktualizuj wdrożenie Google Apps Script.");
+    if (hasAnyData(data)) throw Error("Najpierw pobierz dane z arkusza. Zabezpiecz lokalne wpisy eksportem JSON.");
+    raw = remoteTables(data);
+  }
+  if (epoch !== syncEpoch || url !== getApiUrl()) throw Error("Zmieniono połączenie lub pobrano nowsze dane.");
+  const changes = recordChanges(raw,snapshot);
+  if (!changes.length) return;
+  const id = crypto.randomUUID();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 45000);
+  try {
+    await fetch(url, {method:"POST", mode:"no-cors", signal:controller.signal,
+      body:new URLSearchParams({payload:JSON.stringify({version:3,id,changes})})});
+  } finally { clearTimeout(timeout); }
+  const receiptUrl = new URL(url);
+  receiptUrl.searchParams.set("receipt",id);
+  const result = await jsonp(receiptUrl.href);
+  if (!result?.ok) throw Error(result?.message || "Brak potwierdzenia z arkusza. Ponów synchronizację.");
+  if (url !== getApiUrl() || epoch !== syncEpoch) throw Error("Odświeżono dane w czasie zapisu.");
+  const next = {...raw};
+  for (const table of Object.keys(raw)) {
+    const updates = changes.filter(c=>c.table===table);
+    if (!updates.length) continue;
+    const rows = new Map(raw[table].map(row=>[rowKey(table,row),row]));
+    for (const c of updates) {
+      if (c.after===null) rows.delete(c.key);
+      else rows.set(c.key,c.after);
+    }
+    next[table] = Array.from(rows.values());
+  }
+  syncBase = {url, raw:next};
+  saveState();
+}
 function autoSaveRemote() {
   if (!getApiUrl()) return;
   saveRemote();
@@ -2624,7 +2691,8 @@ function hasAnyData(data) {
     (Array.isArray(data.employees) && data.employees.length > 0) ||
     (Array.isArray(data.shifts) && data.shifts.length > 0) ||
     (Array.isArray(data.schedules) && data.schedules.length > 0) ||
-    (Array.isArray(data.restaurantSales) && data.restaurantSales.length > 0)
+    (Array.isArray(data.restaurantSales) && data.restaurantSales.length > 0) ||
+    (Array.isArray(data.salesReports) && data.salesReports.length > 0)
   );
 }
 
@@ -2688,7 +2756,9 @@ function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return normalizeState(structuredClone(initialState));
-    return normalizeState(JSON.parse(raw));
+    const saved = JSON.parse(raw);
+    syncBase = unpackSyncBase(saved);
+    return normalizeState(saved);
   } catch {
     localSaveError = "Nie można odczytać lokalnych danych. Nie zastępuj ich nowymi wpisami; sprawdź ustawienia pamięci, pobierz arkusz lub przywróć eksport JSON.";
     return normalizeState({ employees: [], shifts: [], schedules: [], restaurantSales: [] });
@@ -2700,7 +2770,8 @@ function normalizeState(data) {
     employees: Array.isArray(data.employees) ? data.employees.map(normalizeEmployeeRecord).filter(Boolean) : [],
     shifts: Array.isArray(data.shifts) ? data.shifts.map(normalizeShiftRecord).filter(Boolean) : [],
     schedules: Array.isArray(data.schedules) ? data.schedules.map(normalizeScheduleRecord).filter(Boolean) : [],
-    restaurantSales: Array.isArray(data.restaurantSales) ? data.restaurantSales.map(normalizeRestaurantSaleRecord).filter(Boolean) : []
+    restaurantSales: Array.isArray(data.restaurantSales) ? data.restaurantSales.map(normalizeRestaurantSaleRecord).filter(Boolean) : [],
+    salesReports: Array.isArray(data.salesReports) ? data.salesReports.filter(r => r && ["Kino", "Restauracja"].includes(r.department) && /^\d{4}-\d{2}-\d{2}$/.test(r.date) && ["net", "vat", "gross", "reportedCost", "receipts"].every(k => Number.isSafeInteger(r[k]))) : []
   };
 }
 
@@ -2764,9 +2835,37 @@ function normalizeRestaurantSaleRecord(sale) {
   };
 }
 
+function packSyncBase() {
+  if (!syncBase) return null;
+  const before = {};
+  for (const table of Object.keys(initialState)) {
+    const local = new Map(state[table].map(row => [rowKey(table,row),row]));
+    const original = new Map(syncBase.raw[table].map(row => [rowKey(table,row),row]));
+    before[table] = [];
+    for (const key of new Set([...original.keys(), ...local.keys()])) {
+      if (JSON.stringify(original.get(key)) !== JSON.stringify(local.get(key)))
+        before[table].push([key,original.get(key) || null]);
+    }
+  }
+  return {url:syncBase.url,before};
+}
+
+function unpackSyncBase(saved) {
+  if (!saved._sync) return null;
+  const raw = {};
+  for (const table of Object.keys(initialState)) {
+    const rows = new Map((saved[table] || []).map(row=>[rowKey(table,row),row]));
+    for (const [key,original] of saved._sync.before[table]) {
+      if (original===null) rows.delete(key);
+      else rows.set(key,original);
+    }
+    raw[table] = Array.from(rows.values());
+  }
+  return {url:saved._sync.url,raw};
+}
 function saveState() {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...state, _sync: packSyncBase() }));
     localSaveError = "";
     renderStorageHealth();
     return true;
