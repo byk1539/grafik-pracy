@@ -34,6 +34,9 @@
             <span class="icon">#</span>
             Dashboard
           </button>
+          <button class="nav-item" data-view="owner" data-roles="owner,manager">
+            <span class="icon">S</span> Panel szefa
+          </button>
           <button class="nav-item" data-view="rates" data-roles="manager">
             <span class="icon">$</span>
             Stawki
@@ -64,7 +67,7 @@
             <p class="eyebrow">Planowanie i rozliczanie pracy</p>
             <h1 id="viewTitle">Wpisy godzin</h1>
           </div>
-          <div class="topbar-actions">
+          <span id="topTools" hidden></span><div class="topbar-actions">
             <button id="syncBtn" class="ghost-button manager-tools">Synchronizuj</button>
             <button id="exportCsvBtn" class="ghost-button manager-tools">CSV</button>
             <button id="exportJsonBtn" class="ghost-button manager-tools">Eksport</button>
@@ -77,9 +80,10 @@
               <input id="importCsvInput" type="file" accept=".csv,.txt,.xlsx,.xls,text/csv,text/plain" />
             </label>
             <label class="ghost-button file-button manager-tools">
-              Import sprzedaży
+              Import pozycji POS
               <input id="importRestaurantSalesInput" type="file" accept=".csv,.txt,text/csv,text/plain" />
             </label>
+            <button id="openSalesReports" class="ghost-button manager-tools" type="button">Import sprzedaży</button>
           </div>
         </header>
         <!-- DZISIAJ -->
@@ -355,6 +359,43 @@
           </template>
         </section>
 
+        <section id="owner" class="view">
+          <div class="panel">
+            <div class="panel-header"><div><p class="eyebrow">Górnik</p><h2>Panel szefa</h2><p class="note">Sprzedaż i koszty pracy — dzień po dniu</p></div></div>
+            <div id="ownerDepartments" class="owner-tabs" role="group" aria-label="Dział">
+              <button type="button" data-dept="Kino" aria-pressed="false">Kino</button>
+              <button type="button" data-dept="Restauracja" aria-pressed="false">Restauracja</button>
+              <button type="button" data-dept="all" aria-pressed="true">Razem</button>
+            </div>
+            <div class="owner-toolbar">
+              <div id="ownerModes" class="owner-tabs" role="group" aria-label="Widok"><button type="button" data-mode="day" aria-pressed="true">Dzień</button><button id="ownerWholeMonth" type="button" data-mode="month" aria-pressed="false">Miesiąc</button></div>
+              <div class="owner-date-controls"><button id="ownerPrevious" class="ghost-button" type="button" aria-label="Poprzedni dzień">←</button><label id="ownerDateLabel">Data <input id="ownerDate" type="date" /></label><label id="ownerMonthLabel" hidden>Miesiąc <input id="ownerMonth" type="month" /></label><button id="ownerNext" class="ghost-button" type="button" aria-label="Następny dzień">→</button></div>
+            </div>
+            <div class="owner-status"><strong id="ownerPeriod"></strong><span id="ownerDataStatus" role="status"></span></div>
+          </div>
+          <div id="ownerMetrics" class="metric-grid" aria-live="polite"></div>
+          <form id="ownerDayDrill" class="owner-drill" hidden>
+            <label>Dzień <input id="ownerDrillDate" type="date" required></label>
+            <button type="submit" class="ghost-button">Pokaż szczegóły dnia</button>
+          </form>
+          <div id="ownerCalendarPanel" class="panel"><h2>Kalendarz dni</h2><p class="note">Kwota po kosztach pracy. Bursztynowy dzień ma częściowe dane, a znak ≈ oznacza wynik wstępny.</p><div id="ownerCalendar" class="owner-calendar"></div></div>
+          <div class="panel"><h2>Godziny i rachunki</h2><div id="ownerDetails"></div></div>
+          <details class="panel"><summary>Narzędzia i wymiana danych</summary><div id="ownerTools"></div></details>
+<details id="ownerImportPanel" class="panel">
+            <summary>Import raportów sprzedaży</summary>
+            <div class="panel-header"><div><p class="eyebrow">Ręczny import zbiorczy</p><h2>Wczytaj raporty sprzedaży</h2></div></div>
+            <p class="note">Wybierz dział i jeden lub kilka plików CSV. Wszystkie dni zostaną odczytane automatycznie. Przed zapisem zobaczysz podsumowanie. Nie przypisujemy działu na podstawie nazwy firmy.</p>
+            <div class="report-controls">
+              <label>Dział raportów <select id="ownerImportDepartment"><option value="">Wybierz dział</option><option>Kino</option><option>Restauracja</option></select></label>
+              <label>Raporty CSV <input id="ownerImportFiles" type="file" accept=".csv,text/csv" multiple /></label>
+              <button id="ownerReadFiles" class="ghost-button" type="button">Sprawdź pliki</button>
+            </div>
+            <div id="ownerImportPreview" role="status" aria-live="polite"></div>
+            <button id="ownerCommitImport" class="primary-button" type="button" hidden>Zapisz import</button>
+            <p class="note">Kolumna „Koszt” z raportu POS jest zachowywana, ale nie jest traktowana jako pełny koszt działalności. Koszty pracy pochodzą z wpisanych godzin i stawek. Wynik nie jest pełnym zyskiem; nie obejmuje m.in. towaru, dystrybucji filmów i czynszu. Zestawienie nie potwierdza kompletności wpisów godzin.</p>
+          </details>
+        </section>
+
         <!-- STAWKI -->
         <section id="rates" class="view">
           <div class="split-layout">
@@ -551,6 +592,9 @@
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="sales-import.js"></script>
     <script src="app.js"></script>
+    <script src="owner-panel.js"></script>
+    <script src="owner-dashboard.js"></script>
   </body>
 </html>
